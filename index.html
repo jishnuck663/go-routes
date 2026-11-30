@@ -1,0 +1,81 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Explore Bali couple tour packages from Kochi, plus sample itineraries for family holidays, adventures and pilgrimages.">
+<title>Bali Couple Tour Packages from Kochi | Go Routes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="header shell">
+<a class="brand" href="#" aria-label="Go Routes home"><span class="brand-icon" aria-hidden="true">✧</span><span>Go Routes</span></a>
+<nav aria-label="Main navigation"><a href="#destinations">Destinations</a><a href="#packages" data-browse>Packages</a><a href="#about">About</a></nav>
+<button class="outline" data-enquire>Plan my trip</button>
+</header>
+<main>
+<section class="hero">
+<div class="hero-copy">
+<div class="eyebrow"><span aria-hidden="true">✦</span> CURATED HOLIDAYS FROM KOCHI</div>
+<h1>Bali, <em>for two.</em></h1>
+<p>Couple tour packages from Kochi, from the rice terraces of Ubud to sunset on the coast.</p>
+<a class="button" href="#packages" data-browse data-place="Bali" data-style="Honeymoon">See Bali couple packages</a>
+</div>
+<div class="location">◉ &nbsp; NUSA PENIDA, BALI</div>
+</section>
+<form class="finder shell" id="finder">
+<label>Destination<select id="destination"><option value="">Anywhere</option></select></label>
+<label>Travel style<select id="travel-style"><option value="">Any style</option><option>Honeymoon</option><option>Family</option><option>Adventure</option><option>Pilgrimage</option></select></label>
+<label>Departure<input aria-label="Departure city" value="Kochi, India" readonly></label>
+<button class="button" type="submit">Find my trip</button>
+</form>
+<section class="shell section" id="destinations">
+<div class="section-head"><h2>Explore destinations</h2><a href="#packages" data-browse>Browse all packages</a></div>
+<div class="destination-group">
+<h3>International holidays</h3>
+<div class="destinations" id="international-destinations"></div>
+</div>
+<div class="destination-group">
+<h3>Holidays in India</h3>
+<div class="destinations domestic" id="indian-destinations"></div>
+</div>
+</section>
+<section class="styles section"><div class="shell">
+<div class="section-head"><h2>Find your kind of trip</h2></div>
+<div class="styles-grid">
+<a href="#packages" data-browse data-style="Honeymoon"><strong>Honeymoon</strong><span>Island stays and time for two</span></a>
+<a href="#packages" data-browse data-style="Family"><strong>Family holidays</strong><span>Trips for all ages</span></a>
+<a href="#packages" data-browse data-style="Adventure"><strong>Adventure</strong><span>Trails, volcanoes and waterfalls</span></a>
+<a href="#packages" data-browse data-style="Pilgrimage"><strong>Pilgrimage</strong><span>Temples and sacred places</span></a>
+</div>
+</div></section>
+<section class="packages section" id="packages"><div class="shell">
+<p class="eyebrow">SAMPLE ITINERARIES FROM KOCHI</p>
+<div class="section-head"><h2 id="package-heading" tabindex="-1">Tour packages</h2></div>
+<div class="filters" role="group" aria-label="Filter packages by travel style"><button data-filter="" aria-pressed="true">All trips</button><button data-filter="Honeymoon" aria-pressed="false">Honeymoon</button><button data-filter="Family" aria-pressed="false">Family</button><button data-filter="Adventure" aria-pressed="false">Adventure</button><button data-filter="Pilgrimage" aria-pressed="false">Pilgrimage</button></div>
+<div class="active-destination" id="active-destination" hidden><button type="button" class="outline" id="clear-destination"></button></div>
+<p id="results" role="status"></p>
+<div class="package-grid" id="package-grid"></div>
+</div></section>
+<section class="shell section about" id="about">
+<div><p class="eyebrow">YOUR HOLIDAY, YOUR PACE</p><h2>Make room for the moments you came for.</h2><p>Start with a sample itinerary, then choose how long you want to stay, what you want to see, and who’s coming along.</p><button class="button" data-enquire>Create a trip brief</button></div>
+<div class="faq"><h3>Before you go</h3><details><summary>Can I customise an itinerary?</summary><p>Yes. Add your preferred dates, pace, and places to visit when you create your trip brief.</p></details><details><summary>Can I plan a honeymoon from Kochi?</summary><p>Use the Honeymoon filter to find couple-friendly ideas in Bali and the Maldives.</p></details><details><summary>How do I share my trip brief?</summary><p>Download it as a text file and share it with your travel agent for a quote and availability.</p></details></div>
+</section>
+</main>
+<footer><div class="shell footer"><a class="brand" href="#">Go Routes</a><a href="#destinations">Destinations</a><a href="#packages" data-browse>Packages</a><button class="outline" data-enquire>Plan my trip</button></div></footer>
+<dialog id="details" aria-labelledby="details-title"><form method="dialog"><button class="close" aria-label="Close itinerary">×</button></form><div id="detail-content"></div></dialog>
+<dialog id="enquiry" aria-labelledby="enquiry-title"><form method="dialog"><button class="close" aria-label="Close trip brief">×</button></form>
+<p class="eyebrow">FROM KOCHI</p><h2 id="enquiry-title">Plan your trip</h2><p>Download your trip brief to share with your travel agent.</p>
+<form id="brief">
+<label>Destination<select name="destination" id="brief-destination" required></select></label>
+<label>Preferred departure date<input type="date" name="date"></label>
+<label>Travellers<input type="number" name="travellers" min="1" max="99" value="2" required></label>
+<label>What would you like to include?<textarea name="notes" rows="3" placeholder="Places to visit, preferred hotels or special occasions"></textarea></label>
+<button class="button" type="submit">Download trip brief</button><p id="brief-status" role="status"></p>
+</form></dialog>
+</body>
+</html>
