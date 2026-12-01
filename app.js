@@ -1,4 +1,4 @@
-import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm } from "./lib.js";
+import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm, whatsappLink } from "./lib.js";
 import { samplePackages } from "./samples.js";
 
 const $ = selector => document.querySelector(selector);
@@ -23,6 +23,7 @@ const state = {
   favourites: new Set(),
   savedOnly: false,
   selectedTrip: null,
+  contact: {},
   pendingAction: null
 };
 
@@ -135,6 +136,8 @@ function showDetails(trip) {
     <ol>${trip.itinerary.map(day => `<li>${esc(day)}</li>`).join("")}</ol>
     <div class="detail-actions">
       <button type="button" class="button" data-plan="${esc(trip.id)}">Plan this trip</button>
+      ${state.contact.whatsapp ? `<a class="outline whatsapp-link" target="_blank" rel="noopener"
+        href="${esc(whatsappLink(state.contact.whatsapp, `Hi Go Routes! I'm interested in "${trip.name}" (${durationLabel(trip)}). Could you share more details and a quote?`))}">WhatsApp us about this trip</a>` : ""}
       ${state.online ? `<button type="button" class="outline" data-fav="${esc(trip.id)}" aria-pressed="${saved}">
         ${saved ? "♥ Saved" : "♡ Save"}</button>` : ""}
     </div>`;
@@ -368,6 +371,7 @@ $("#brief").addEventListener("submit", event => {
 const digits = number => number.replace(/[^\d+]/g, "");
 
 function renderContact(contact) {
+  state.contact = contact;
   const { phone, whatsapp, email, address, hours } = contact;
   if (!phone && !whatsapp && !email && !address) return;
   const actions = [

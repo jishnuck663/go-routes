@@ -30,6 +30,9 @@ export async function api(path, { method = "GET", body, headers = {} } = {}) {
 const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = value => String(value ?? "").replace(/[&<>"']/g, c => entities[c]);
 
+export const whatsappLink = (number, text) =>
+  "https://wa.me/" + number.replace(/[^\d]/g, "") + "?text=" + encodeURIComponent(text);
+
 export const isSitePhoto = path => path.startsWith("assets/");
 export const photoUrl = path => (!path ? "" : isSitePhoto(path) ? path : "/api/photos/" + path);
 

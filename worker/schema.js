@@ -54,6 +54,11 @@ export const SCHEMA = [
     created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
+  `CREATE TABLE IF NOT EXISTS chat_usage (
+    visitor TEXT PRIMARY KEY,
+    window_start INTEGER NOT NULL,
+    count INTEGER NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id)`,
   `CREATE INDEX IF NOT EXISTS enquiries_created ON enquiries(created_at)`
 ];

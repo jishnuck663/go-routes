@@ -20,5 +20,7 @@
   ],
   "kv_namespaces": [
     { "binding": "PHOTOS" }
-  ]
+  ],
+  // Cloudflare Workers AI for the trip assistant (free daily allowance on the Workers Free plan).
+  "ai": { "binding": "AI" }
 }

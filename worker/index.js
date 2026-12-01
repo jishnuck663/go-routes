@@ -12,6 +12,10 @@ const MAX_FAILED_LOGINS = 10;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 // Business contact details the owner can edit; shown on the public site.
 const CONTACT_FIELDS = { phone: 30, whatsapp: 30, email: 254, address: 300, hours: 120 };
+// Trip assistant (Cloudflare Workers AI). This model is available on the Workers Free plan.
+const CHAT_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+const CHAT_LIMIT_PER_HOUR = 30; // per visitor, so one person can't use up the daily free allowance
+const CHAT_HISTORY = 10; // most recent messages sent to the model
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -44,17 +48,16 @@ async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map(sql => db.prepare(sql)));
   const { count } = await db.prepare("SELECT COUNT(*) AS count FROM packages").first();
-  const seeded = await db.prepare("SELECT value FROM settings WHERE key = 'seeded'").first();
-  if (!count && !seeded) {
+  // Load the sample packages once into an empty database. Claiming the 'seeded' flag first means
+  // that when several first requests arrive at the same time, only one of them loads the samples.
+  const claim = count ? null : await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('seeded', '1')").run();
+  if (claim?.meta?.changes) {
     const now = new Date().toISOString();
-    await db.batch([
-      ...SEED_PACKAGES.map((pkg, index) => db.prepare(
-        `INSERT INTO packages (id, name, destination, region, style, price_from, description, itinerary, photos, published, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, ?)`
-      ).bind(crypto.randomUUID(), pkg.name, pkg.destination, pkg.region, pkg.style, pkg.description,
-        JSON.stringify(pkg.itinerary), JSON.stringify(pkg.photos), new Date(Date.parse(now) + index).toISOString(), now)),
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('seeded', '1')")
-    ]);
+    await db.batch(SEED_PACKAGES.map((pkg, index) => db.prepare(
+      `INSERT INTO packages (id, name, destination, region, style, price_from, description, itinerary, photos, published, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, ?)`
+    ).bind(crypto.randomUUID(), pkg.name, pkg.destination, pkg.region, pkg.style, pkg.description,
+      JSON.stringify(pkg.itinerary), JSON.stringify(pkg.photos), new Date(Date.parse(now) + index).toISOString(), now)));
   }
   schemaReady = true;
 }
@@ -68,7 +71,8 @@ async function route(request, env, url) {
   const user = await currentUser(request, env.DB);
 
   if (section === "me" && method === "GET") return json({ user: publicUser(user) });
-  if (section === "site" && method === "GET") return json({ contact: await getContact(env.DB) });
+  if (section === "site" && method === "GET") return json({ contact: await getContact(env.DB), chat: Boolean(env.AI) });
+  if (section === "chat" && method === "POST") return chat(request, env);
   if (section === "setup" && method === "GET") return json({ needsOwner: !(await ownerExists(env.DB)) });
   if (section === "setup" && method === "POST") return setupOwner(request, env.DB);
   if (section === "account" && id === "password" && method === "POST") return changePassword(request, env.DB, user);
@@ -469,4 +473,97 @@ async function createEnquiry(request, db, user) {
     text(body.phone, 30, "Phone") || null, travelDate, travellers,
     text(body.notes, 2000, "Notes") || null, new Date().toISOString()).run();
   return json({ ok: true }, 201);
+}
+
+// ---- Trip assistant -----------------------------------------------------------
+
+function packageSummary(pkg) {
+  const days = pkg.itinerary.length;
+  const duration = days > 1 ? (days - 1) + " nights / " + days + " days" : days === 1 ? "1 day" : "";
+  const price = pkg.price_from ? "from ₹" + pkg.price_from.toLocaleString("en-IN") + " per person" : "price on request";
+  const lines = [
+    "- " + pkg.name + " | " + pkg.destination + " (" + (pkg.region === "India" ? "India" : "international") + ") | "
+      + pkg.style + (duration ? " | " + duration : "") + " | " + price,
+    "  About: " + pkg.description
+  ];
+  pkg.itinerary.forEach((day, index) => lines.push("  Day " + (index + 1) + ": " + day));
+  return lines.join("\n");
+}
+
+async function chatSystemPrompt(db) {
+  const { results } = await db.prepare("SELECT * FROM packages WHERE published = 1 ORDER BY created_at").all();
+  const contact = await getContact(db);
+  const contactLines = [
+    contact.phone && "Phone: " + contact.phone,
+    contact.whatsapp && "WhatsApp: " + contact.whatsapp,
+    contact.email && "Email: " + contact.email,
+    contact.address && "Office: " + contact.address.replace(/\s*\n\s*/g, ", "),
+    contact.hours && "Office hours: " + contact.hours
+  ].filter(Boolean);
+  return [
+    "You are the friendly trip assistant on the website of Go Routes, a travel agency in Kochi, Kerala, India.",
+    "All trips depart from Kochi. Customers browse packages on the website and send enquiries; the Go Routes team then replies with a quote.",
+    "",
+    "How to answer:",
+    "- Use ONLY the packages and contact details listed below. Never invent packages, prices, discounts, dates, hotels, flights, visa rules or availability.",
+    "- Prices are starting prices per person. Final quotes come from the Go Routes team.",
+    "- If the answer isn't in the information below, say you don't have that detail and suggest they tap \"Continue on WhatsApp\" or open a package and tap \"Plan this trip\" to send an enquiry.",
+    "- When recommending trips, name the packages exactly as written so customers can find them on the page.",
+    "- Keep replies short: 2 to 5 sentences, or a short list using lines that start with \"- \". Plain text only: no tables, no headings.",
+    "- Reply in the same language the customer writes in.",
+    "- Only help with travel and Go Routes. Politely decline anything else.",
+    "- Never ask for passport numbers, payment or card details.",
+    "",
+    "Published packages:",
+    results.length ? results.map(row => packageSummary(rowToPackage(row))).join("\n") : "(No packages are published right now.)",
+    "",
+    "Contact details:",
+    contactLines.length ? contactLines.join("\n") : "(Not provided. Suggest sending an enquiry with \"Plan this trip\".)"
+  ].join("\n");
+}
+
+async function checkChatLimit(db, request) {
+  // Count per visitor (hashed IP address, so raw addresses are never stored).
+  const visitor = await sha256(request.headers.get("cf-connecting-ip") || "unknown");
+  const now = Date.now();
+  const hour = 60 * 60 * 1000;
+  const row = await db.prepare("SELECT window_start, count FROM chat_usage WHERE visitor = ?").bind(visitor).first();
+  if (row && now - row.window_start < hour && row.count >= CHAT_LIMIT_PER_HOUR) {
+    throw new HttpError(429, "You’ve asked a lot of questions in a short time. Please try again later, or continue on WhatsApp.");
+  }
+  if (!row || now - row.window_start >= hour) {
+    await db.prepare("INSERT OR REPLACE INTO chat_usage (visitor, window_start, count) VALUES (?, ?, 1)").bind(visitor, now).run();
+  } else {
+    await db.prepare("UPDATE chat_usage SET count = count + 1 WHERE visitor = ?").bind(visitor).run();
+  }
+  if (Math.random() < 0.02) {
+    await db.prepare("DELETE FROM chat_usage WHERE window_start < ?").bind(now - 24 * hour).run();
+  }
+}
+
+async function chat(request, env) {
+  if (!env.AI) throw new HttpError(503, "The trip assistant isn’t available right now.");
+  const body = await readJson(request);
+  const history = (Array.isArray(body.messages) ? body.messages : [])
+    .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+    .slice(-CHAT_HISTORY)
+    .map(m => ({ role: m.role, content: m.content.trim().slice(0, 1000) }));
+  if (!history.length || history[history.length - 1].role !== "user") throw new HttpError(400, "Type a question first");
+
+  await checkChatLimit(env.DB, request);
+  let result;
+  try {
+    result = await env.AI.run(CHAT_MODEL, {
+      messages: [{ role: "system", content: await chatSystemPrompt(env.DB) }, ...history],
+      max_completion_tokens: 500,
+      temperature: 0.3
+    });
+  } catch (error) {
+    console.error("chat model error", error);
+    throw new HttpError(503, "The trip assistant is busy right now. Please try again in a moment, or continue on WhatsApp.");
+  }
+  // Workers AI returns an OpenAI-style object for this model; older models use { response }.
+  const reply = String(result?.choices?.[0]?.message?.content ?? result?.response ?? "").trim();
+  if (!reply) throw new HttpError(503, "The trip assistant couldn’t answer that. Please try again, or continue on WhatsApp.");
+  return json({ reply });
 }

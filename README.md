@@ -19,6 +19,7 @@ One sign-in for everyone: the **Sign in** link in the website header.
 | API | `worker/index.js`, served at `/api/*` |
 | Database | Cloudflare **D1** (binding `DB`), tables in `worker/schema.js` |
 | Photos | Cloudflare **KV** (binding `PHOTOS`) |
+| Trip assistant | Cloudflare **Workers AI** (binding `AI`), model `@cf/google/gemma-4-26b-a4b-it`, in `worker/index.js` → `chat` |
 | Deploy settings | `wrangler.jsonc`; `.assetsignore` lists files that are not served |
 
 Pushing to `main` on GitHub deploys automatically through Cloudflare Workers Builds.
@@ -41,6 +42,16 @@ Everything is done on the website itself; nobody needs the Cloudflare dashboard.
      account on the website (*Sign in → Create an account*), then an existing owner adds their email.
 3. **If you set the site up yourself:** create the owner account, add the client's email under
    *Account & team* once they've registered, and let them remove your account.
+
+## Trip assistant and WhatsApp
+
+- The **💬 Ask us** button opens a chat that answers questions using only the **published** packages and the
+  contact details (drafts are never shared with it). It runs on Cloudflare Workers AI's free daily allowance
+  (10,000 Neurons/day ≈ 150–200 questions/day). Each visitor can ask 30 questions per hour.
+- **WhatsApp:** once a WhatsApp number is saved under *Dashboard → Contact details*, the site shows a floating
+  **WhatsApp** button, a **Continue on WhatsApp** button in the chat (pre-filled with what the customer asked),
+  and **WhatsApp us about this trip** in each trip's details.
+- AI answers can be wrong; the chat says so, and quotes always come from the team.
 
 ## How packages work
 
