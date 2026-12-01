@@ -24,6 +24,7 @@ const state = {
   savedOnly: false,
   selectedTrip: null,
   contact: {},
+  preferences: {}, // saved to the customer's account: destination, style, travellers, phone
   pendingAction: null
 };
 
@@ -142,6 +143,13 @@ function showDetails(trip) {
         ${saved ? "♥ Saved" : "♡ Save"}</button>` : ""}
     </div>`;
   if (!details.open) details.showModal();
+  recordView(trip);
+}
+
+// Travel history: remembered on the account so "My account" shows it on any device.
+function recordView(trip) {
+  if (!state.online || !state.user || state.user.isOwner) return;
+  api("history/" + encodeURIComponent(trip.id), { method: "PUT" }).catch(() => { /* history is optional */ });
 }
 
 // ---- Accounts --------------------------------------------------------------
@@ -267,7 +275,7 @@ function renderAccount() {
   account.innerHTML = state.user.isOwner
     ? `<a href="admin.html" class="link-button">Owner dashboard</a>
        <button type="button" class="link-button" data-signout>Sign out</button>`
-    : `<a href="enquiries.html" class="link-button">My enquiries</a>
+    : `<a href="enquiries.html" class="link-button">My account</a>
        <button type="button" class="link-button" data-show-saved>Saved (${state.favourites.size})</button>
        <button type="button" class="link-button" data-signout>Sign out</button>`;
 }
@@ -280,10 +288,36 @@ async function loadFavourites() {
   } catch { /* favourites are optional; keep browsing working */ }
 }
 
+async function loadPreferences() {
+  state.preferences = {};
+  if (!state.user || state.user.isOwner) return;
+  try {
+    state.preferences = (await api("preferences")).preferences;
+  } catch { /* preferences are optional */ }
+}
+
+// Start the finder from the customer's saved destination and style, unless they already picked something.
+function applyPreferences() {
+  const { destination: place, style } = state.preferences;
+  if (destination.value || travelStyle.value || state.savedOnly) return;
+  if (place && [...destination.options].some(option => option.value === place)) destination.value = place;
+  if (style) travelStyle.value = style;
+}
+
+async function savePreferences(changes) {
+  if (!state.online || !state.user || state.user.isOwner) return;
+  const next = { ...state.preferences, ...changes };
+  if (JSON.stringify(next) === JSON.stringify(state.preferences)) return;
+  state.preferences = next;
+  try {
+    state.preferences = (await api("preferences", { method: "PUT", body: next })).preferences;
+  } catch { /* keep browsing working */ }
+}
+
 async function setUser(user) {
   state.user = user;
   if (!user) state.savedOnly = false;
-  await loadFavourites();
+  await Promise.all([loadFavourites(), loadPreferences()]);
   renderAccount();
   renderTrips();
 }
@@ -331,7 +365,9 @@ function openEnquiry(trip) {
   if (state.online && !requireSignIn({ type: "enquire", id: trip?.id ?? null }, "Sign in to send an enquiry.")) return;
   if (details.open) details.close();
   state.selectedTrip = trip;
-  briefDestination.value = trip?.destination || destination.value || "Help me decide";
+  const saved = state.preferences;
+  const preferred = [...briefDestination.options].some(option => option.value === saved.destination) ? saved.destination : "";
+  briefDestination.value = trip?.destination || destination.value || preferred || "Help me decide";
   $("#enquiry-title").textContent = trip ? trip.name : "Plan your trip";
   $("#enquiry-intro").textContent = state.online
     ? `Tell us about your trip and we’ll reply to ${state.user.email} with a quote.`
@@ -340,7 +376,10 @@ function openEnquiry(trip) {
     field.hidden = !state.online;
     field.querySelector("input").disabled = !state.online;
   }
-  if (state.online && !$("#brief").elements.name.value) $("#brief").elements.name.value = state.user.name || "";
+  const fields = $("#brief").elements;
+  if (state.online && !fields.name.value) fields.name.value = state.user.name || "";
+  if (state.online && !fields.phone.value && saved.phone) fields.phone.value = saved.phone;
+  if (saved.travellers && fields.travellers.value === fields.travellers.defaultValue) fields.travellers.value = saved.travellers;
   $("#brief-submit").textContent = state.online ? "Send enquiry" : "Download trip brief";
   $("#brief-submit").disabled = false;
   $("#brief-status").textContent = "";
@@ -373,10 +412,11 @@ async function sendEnquiry(form) {
       : error.message;
     return;
   }
+  savePreferences({ phone: data.get("phone").trim() || state.preferences.phone || "", travellers: Number(data.get("travellers")) });
   form.reset();
   submit.disabled = true; // re-enabled when the form is opened again, to avoid double sends
   $("#brief-status").innerHTML = `Thanks! Your enquiry has been sent. We’ll be in touch soon.
-    <a href="enquiries.html">See your enquiries</a>`;
+    <a href="enquiries.html#enquiries">See your enquiries</a>`;
 }
 
 function downloadBrief(form) {
@@ -449,6 +489,7 @@ clearDestination.addEventListener("click", () => {
 $("#finder").addEventListener("submit", event => {
   event.preventDefault();
   state.savedOnly = false;
+  savePreferences({ destination: destination.value, style: travelStyle.value });
   renderTrips();
   packageHeading.focus({ preventScroll: true });
   $("#packages").scrollIntoView();
@@ -500,6 +541,10 @@ if (state.online) {
   let user = null;
   try { user = await getMe(); } catch { /* treat as signed out */ }
   await setUser(user);
+  if (!location.hash || location.hash === "#packages") {
+    applyPreferences();
+    renderTrips();
+  }
 
   // Other pages send signed-out visitors here: ?signin=1 opens sign-in, ?signin=enquiries also returns them afterwards.
   const params = new URLSearchParams(location.search);
@@ -510,6 +555,12 @@ if (state.online) {
     resetToken = reset;
     resetDialog.showModal();
   }
+  // "My account" links to a trip with ?trip=<id>
+  const tripLink = findTrip(params.get("trip") || "");
+  if (tripLink) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    showDetails(tripLink);
+  }
   const signinFor = params.get("signin");
   if (signinFor !== null) {
     history.replaceState(null, "", location.pathname + location.hash);
@@ -517,7 +568,7 @@ if (state.online) {
     else if (user && signinFor === "enquiries") location.replace("enquiries.html");
     else if (!user) {
       if (signinFor === "enquiries") state.pendingAction = { type: "go", url: "enquiries.html" };
-      openSignIn(signinFor === "enquiries" ? "Sign in to see your enquiries." : "Sign in to your account.");
+      openSignIn(signinFor === "enquiries" ? "Sign in to see your account." : "Sign in to your account.");
     }
   }
 }

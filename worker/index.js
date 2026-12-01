@@ -44,7 +44,7 @@ export default {
 // ---- Schema -------------------------------------------------------------------
 
 // Bump when worker/schema.js changes, so existing databases get the new tables.
-const SCHEMA_VERSION = "3";
+const SCHEMA_VERSION = "4";
 let schemaSetup = null;
 
 // Runs at most once per Worker instance, shared by requests that arrive together. A quick read of the
@@ -136,6 +136,46 @@ async function route(request, env, url, ctx) {
     }
   }
 
+  // Travel history: the trips a signed-in customer opened, newest first (kept per account, so every device sees it).
+  if (section === "history") {
+    requireUser(user);
+    if (method === "GET") {
+      const { results } = await env.DB.prepare(
+        `SELECT v.package_id, v.viewed_at FROM viewed v JOIN packages p ON p.id = v.package_id AND p.published = 1
+         WHERE v.user_id = ? ORDER BY v.viewed_at DESC LIMIT ?`).bind(user.id, HISTORY_LIMIT).all();
+      return json({ history: results });
+    }
+    if (method === "PUT" && id) {
+      const pkg = await env.DB.prepare("SELECT id FROM packages WHERE id = ? AND published = 1").bind(id).first();
+      if (!pkg) throw new HttpError(404, "Package not found");
+      await env.DB.batch([
+        env.DB.prepare("INSERT OR REPLACE INTO viewed (user_id, package_id, viewed_at) VALUES (?, ?, ?)")
+          .bind(user.id, id, new Date().toISOString()),
+        env.DB.prepare(`DELETE FROM viewed WHERE user_id = ? AND package_id NOT IN
+          (SELECT package_id FROM viewed WHERE user_id = ? ORDER BY viewed_at DESC LIMIT ?)`).bind(user.id, user.id, HISTORY_LIMIT)
+      ]);
+      return json({ ok: true });
+    }
+    if (method === "DELETE" && !id) {
+      await env.DB.prepare("DELETE FROM viewed WHERE user_id = ?").bind(user.id).run();
+      return json({ ok: true });
+    }
+  }
+
+  if (section === "preferences") {
+    requireUser(user);
+    if (method === "GET") {
+      const row = await env.DB.prepare("SELECT data FROM preferences WHERE user_id = ?").bind(user.id).first();
+      return json({ preferences: row ? JSON.parse(row.data) : {} });
+    }
+    if (method === "PUT") {
+      const preferences = cleanPreferences(await readJson(request));
+      await env.DB.prepare("INSERT OR REPLACE INTO preferences (user_id, data, updated_at) VALUES (?, ?, ?)")
+        .bind(user.id, JSON.stringify(preferences), new Date().toISOString()).run();
+      return json({ preferences });
+    }
+  }
+
   if (section === "enquiries" && method === "POST") return createEnquiry(request, env, user, ctx);
   if (section === "enquiries" && method === "GET") {
     requireUser(user);
@@ -216,6 +256,20 @@ const text = (value, max, label, { required = false } = {}) => {
   if (result.length > max) throw new HttpError(400, `${label} is too long`);
   return result;
 };
+
+const HISTORY_LIMIT = 12;
+const TRAVEL_STYLES = ["Honeymoon", "Family", "Adventure", "Pilgrimage"];
+
+// A customer's saved choices, used to pre-fill the trip finder and the enquiry form on any device.
+function cleanPreferences(body) {
+  const travellers = Number(body?.travellers);
+  return {
+    destination: text(body?.destination, 80, "Destination"),
+    style: TRAVEL_STYLES.includes(body?.style) ? body.style : "",
+    travellers: Number.isInteger(travellers) && travellers >= 1 && travellers <= 99 ? travellers : null,
+    phone: text(body?.phone, 30, "Phone")
+  };
+}
 
 function rowToPackage(row) {
   return {
@@ -845,7 +899,7 @@ async function emailEnquiry(env, enquiry, origin) {
       + (contact.whatsapp ? " For a faster answer, message us on WhatsApp: " + contact.whatsapp + "." : ""),
       "Here’s what you sent:"],
     rows: rows.filter(([k]) => k !== "Email"),
-    button: { text: "See your enquiries", url: origin + "/enquiries.html" }
+    button: { text: "See your enquiries", url: origin + "/enquiries.html#enquiries" }
   }));
   const results = await Promise.all(jobs);
   for (const r of results) if (!r.ok) console.error("enquiry email failed", r.reason);

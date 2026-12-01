@@ -39,6 +39,17 @@ export const SCHEMA = [
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, package_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS viewed (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    package_id TEXT NOT NULL REFERENCES packages(id) ON DELETE CASCADE,
+    viewed_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, package_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS preferences (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS enquiries (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

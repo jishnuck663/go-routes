@@ -4,9 +4,12 @@ Travel website on Cloudflare Workers with an owner dashboard.
 
 One sign-in for everyone: the **Sign in** link in the website header.
 
-- **Customers** browse published packages without an account. After signing in (or creating a free account)
-  they stay on the website: they can save favourites, send enquiries, and see their enquiries and replies on
-  **My enquiries** (`/enquiries`).
+- **Without an account**, anyone can browse destinations and packages, search with the trip finder, open
+  day-by-day itineraries, ask the trip assistant and message on WhatsApp.
+- **With a free customer account** they stay on the website and also get **My account** (`/enquiries`):
+  saved favourites, recently viewed trips (travel history), their enquiries and replies, and travel preferences
+  (destination, style, travellers, phone) that start the trip finder and fill in enquiry forms.
+  All of it is stored on the account in D1, so it is the same on every device they sign in on.
 - **Owners** use the same Sign in and are taken straight to the dashboard (`/admin`) to manage packages,
   photos, contact details, enquiries and the team. Signing out returns to the website.
 - Customers who open `/admin` are sent back to the website; signed-out visitors are shown the Sign in.

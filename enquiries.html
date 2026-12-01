@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#1268ad">
-<title>My enquiries | Go Routes</title>
+<title>My account | Go Routes</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -19,10 +19,41 @@
 <div class="header-actions"><div class="account" id="account"></div><a class="outline" href="index.html#packages">Browse packages</a></div>
 </header>
 <main class="shell my-enquiries">
-<p class="eyebrow">YOUR TRIPS</p>
-<div class="section-head"><h1>My enquiries</h1><a class="button" href="index.html#packages">Plan another trip</a></div>
-<p id="enquiry-status" role="status">Loading your enquiries…</p>
+<p class="eyebrow">YOUR ACCOUNT</p>
+<div class="section-head"><h1 id="account-title">My account</h1><a class="button" href="index.html#packages">Plan another trip</a></div>
+<p class="hint sync-note" id="sync-note">Everything here is saved to your account, so you see the same on your phone and computer.</p>
+<nav class="account-tabs" aria-label="Account sections"><a href="#saved">Saved trips</a><a href="#history">Recently viewed</a><a href="#enquiries">My enquiries</a><a href="#preferences">Preferences</a></nav>
+<p id="account-status" role="status">Loading your account…</p>
+
+<section class="account-section" id="saved" aria-labelledby="saved-title">
+<div class="section-head"><h2 id="saved-title">Saved trips</h2></div>
+<p class="hint" id="saved-empty" hidden>Nothing saved yet. Tap ♡ on any package to keep it here.</p>
+<div class="mini-trips" id="saved-list"></div>
+</section>
+
+<section class="account-section" id="history" aria-labelledby="history-title">
+<div class="section-head"><h2 id="history-title">Recently viewed</h2><button type="button" class="link-button" id="history-clear" hidden>Clear history</button></div>
+<p class="hint" id="history-empty" hidden>Trips you open will appear here.</p>
+<div class="mini-trips" id="history-list"></div>
+</section>
+
+<section class="account-section" id="enquiries" aria-labelledby="enquiries-title">
+<div class="section-head"><h2 id="enquiries-title">My enquiries</h2></div>
+<p class="hint" id="enquiry-status"></p>
 <div id="enquiry-list" class="admin-list"></div>
+</section>
+
+<section class="account-section" id="preferences" aria-labelledby="preferences-title">
+<div class="section-head"><h2 id="preferences-title">Travel preferences</h2></div>
+<p class="hint">We use these to start your trip search and fill in your enquiry forms.</p>
+<form id="preferences-form" class="panel preferences-form">
+<label>Favourite destination<select name="destination" id="pref-destination"><option value="">No preference</option></select></label>
+<label>Travel style<select name="style"><option value="">No preference</option><option>Honeymoon</option><option>Family</option><option>Adventure</option><option>Pilgrimage</option></select></label>
+<label>Usually travelling<input type="number" name="travellers" min="1" max="99" placeholder="e.g. 2"></label>
+<label>Phone or WhatsApp<input type="tel" name="phone" autocomplete="tel" maxlength="30"></label>
+<div class="form-actions"><button class="button" type="submit">Save preferences</button><p id="preferences-status" role="status"></p></div>
+</form>
+</section>
 </main>
 <footer><div class="shell footer"><a class="brand" href="index.html" aria-label="Go Routes home"><span class="brand-icon" aria-hidden="true"></span><span class="brand-copy">Go Routes<small>creating routes to Happiness</small></span></a><a href="index.html#destinations">Destinations</a><a href="index.html#packages">Packages</a><a class="outline" href="index.html#packages">Browse packages</a></div></footer>
 </body>
