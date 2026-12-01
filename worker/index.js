@@ -685,21 +685,32 @@ async function chat(request, env) {
   if (!history.length || history[history.length - 1].role !== "user") throw new HttpError(400, "Type a question first");
 
   await checkChatLimit(env.DB, request);
-  let result;
-  try {
-    result = await env.AI.run(CHAT_MODEL, {
-      messages: [{ role: "system", content: await chatSystemPrompt(env.DB) }, ...history],
-      max_completion_tokens: 500,
-      temperature: 0.3
-    });
-  } catch (error) {
-    console.error("chat model error", error);
-    throw new HttpError(503, "The trip assistant is busy right now. Please try again in a moment, or continue on WhatsApp.");
+  const messages = [{ role: "system", content: await chatSystemPrompt(env.DB) }, ...history];
+  // The model "thinks" before answering by default, and that thinking used up the token budget about half
+  // the time, leaving an empty reply. Short FAQ-style answers don't need it, so it's switched off.
+  // An empty or failed answer is tried once more before the visitor sees an error.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let result;
+    try {
+      result = await env.AI.run(CHAT_MODEL, {
+        messages,
+        max_completion_tokens: 700,
+        temperature: 0.3,
+        chat_template_kwargs: { enable_thinking: false }
+      });
+    } catch (error) {
+      console.error("chat model error", attempt, error);
+      if (attempt === 2) {
+        throw new HttpError(503, "The trip assistant is busy right now. Please try again in a moment, or continue on WhatsApp.");
+      }
+      continue;
+    }
+    // Workers AI returns an OpenAI-style object for this model; older models use { response }.
+    const reply = String(result?.choices?.[0]?.message?.content ?? result?.response ?? "").trim();
+    if (reply) return json({ reply });
+    console.error("chat empty reply", attempt, result?.choices?.[0]?.finish_reason, JSON.stringify(result?.usage ?? {}));
   }
-  // Workers AI returns an OpenAI-style object for this model; older models use { response }.
-  const reply = String(result?.choices?.[0]?.message?.content ?? result?.response ?? "").trim();
-  if (!reply) throw new HttpError(503, "The trip assistant couldn’t answer that. Please try again, or continue on WhatsApp.");
-  return json({ reply });
+  throw new HttpError(503, "The trip assistant couldn’t answer that. Please try again, or continue on WhatsApp.");
 }
 
 
