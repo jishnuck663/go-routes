@@ -143,3 +143,17 @@
 .contact-actions .outline{color:var(--brand);min-height:44px}
 .footer-contact{display:flex;flex-wrap:wrap;gap:6px 22px;width:100%;color:#c9dcef;font-size:.92rem}
 .footer-contact a{color:#fff}
+
+/* Owner sign-in, setup and message screens: same photo banner and card as the website's sign-in */
+.admin-main{padding-block:0 80px}
+.auth-stage{position:relative;width:min(1450px,calc(100% - 48px));min-height:640px;margin:0 auto;border-radius:20px;overflow:hidden;display:grid;place-items:center;padding:48px 16px;background:linear-gradient(90deg,rgba(7,29,59,.9),rgba(7,29,59,.62) 50%,rgba(7,29,59,.35)),url("assets/hero.jpg") center 54%/cover,#174d7b}
+.auth-card{width:min(565px,100%);background:var(--paper);color:var(--ink);border-radius:15px;padding:30px;display:grid;gap:14px;box-shadow:0 24px 60px #081e3d66}
+.auth-card .eyebrow{margin:0}
+.admin .auth-card h1{font:600 clamp(2.4rem,5vw,4rem)/1.1 var(--display);letter-spacing:-.045em}
+.auth-card p{margin:0}
+.auth-card .stack{margin-top:4px}
+.auth-card .link-button{justify-self:center}
+.auth-card pre{background:#eaf5ff;padding:14px;border-radius:8px;overflow-x:auto;white-space:pre-wrap}
+#view-dashboard{padding-top:20px}
+@media(max-width:900px){.auth-stage{width:calc(100% - 32px)}}
+@media(max-width:580px){.auth-stage{width:calc(100% - 20px);min-height:0;padding:28px 12px}.auth-card{padding:22px}}

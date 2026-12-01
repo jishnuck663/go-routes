@@ -14,17 +14,22 @@
 </head>
 <body class="admin">
 <header class="header shell">
-<a class="brand" href="index.html" aria-label="Go Routes website"><span class="brand-icon" aria-hidden="true"></span><span>Go Routes</span></a>
+<a class="brand" href="index.html" aria-label="Go Routes home"><span class="brand-icon" aria-hidden="true"></span><span>Go Routes</span></a>
+<nav aria-label="Main navigation"><a href="index.html#destinations">Destinations</a><a href="index.html#packages">Packages</a><a href="index.html#about">About</a></nav>
 <div class="header-actions"><div class="account" id="account"></div><a class="outline" href="index.html">View site</a></div>
 </header>
-<main class="shell admin-main">
+<main class="admin-main">
 
-<section id="view-message" class="panel narrow" hidden>
+<section id="view-message" class="auth-stage" hidden>
+<div class="auth-card">
+<p class="eyebrow">GO ROUTES OWNER</p>
 <h1 id="message-title">Manage packages</h1>
 <div id="message-body"></div>
+</div>
 </section>
 
-<section id="view-setup" class="panel narrow" hidden>
+<section id="view-setup" class="auth-stage" hidden>
+<div class="auth-card">
 <p class="eyebrow">FIRST-TIME SETUP</p>
 <h1>Set up the owner account</h1>
 <p>This website doesn’t have an owner yet. The account you create here will manage packages, photos, contact details and enquiries.
@@ -36,11 +41,14 @@ Once it’s set up, this page only shows sign-in.</p>
 <button class="button" type="submit">Create owner account</button>
 <p id="setup-status" role="status"></p>
 </form>
+</div>
 </section>
 
-<section id="view-signin" class="panel narrow" hidden>
-<p class="eyebrow">OWNER ACCESS</p>
-<h1>Sign in to manage packages</h1>
+<section id="view-signin" class="auth-stage" hidden>
+<div class="auth-card">
+<p class="eyebrow">GO ROUTES OWNER</p>
+<h1>Sign in</h1>
+<p>Sign in to manage your packages, photos, contact details and enquiries.</p>
 <form id="signin-form" class="stack">
 <label data-name-field hidden>Your name<input name="name" autocomplete="name" maxlength="120"></label>
 <label>Email<input type="email" name="email" autocomplete="email" required></label>
@@ -49,9 +57,10 @@ Once it’s set up, this page only shows sign-in.</p>
 <button class="link-button" type="button" data-mode>New here? Create an account</button>
 <p id="signin-status" role="status"></p>
 </form>
+</div>
 </section>
 
-<section id="view-dashboard" hidden>
+<section id="view-dashboard" class="shell" hidden>
 <div class="tabs" role="tablist" aria-label="Dashboard">
 <button type="button" role="tab" id="tab-packages" aria-selected="true" aria-controls="panel-packages">Packages</button>
 <button type="button" role="tab" id="tab-enquiries" aria-selected="false" aria-controls="panel-enquiries">Enquiries <span id="new-count" class="badge" hidden></span></button>
@@ -143,5 +152,6 @@ Once it’s set up, this page only shows sign-in.</p>
 </div>
 </section>
 </main>
+<footer><div class="shell footer"><a class="brand" href="index.html" aria-label="Go Routes home"><span class="brand-icon" aria-hidden="true"></span><span class="brand-copy">Go Routes<small>creating routes to Happiness</small></span></a><a href="index.html#destinations">Destinations</a><a href="index.html#packages">Packages</a><a class="outline" href="index.html">View site</a></div></footer>
 </body>
 </html>
