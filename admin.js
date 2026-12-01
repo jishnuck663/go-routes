@@ -39,7 +39,7 @@ async function route(user) {
   if (!user) return location.replace("index.html?signin=1");
   if (!user.isOwner) return location.replace("index.html");
   show("view-dashboard");
-  await Promise.all([loadPackages(), loadEnquiries(), loadContact(), loadTeam()]);
+  await Promise.all([loadPackages(), loadEnquiries(), loadContact(), loadTeam(), loadPasswordHelp(), loadRecoveryStatus()]);
 }
 
 $("#setup-form").addEventListener("submit", async event => {
@@ -503,6 +503,125 @@ $("#team-list").addEventListener("click", async event => {
     if (error.status === 401) return sessionEnded();
     setMessage($("#team-message"), error.message, "error");
   }
+});
+
+// ---- Forgot-password requests and reset links --------------------------------
+
+const whenShort = value => new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+
+async function loadPasswordHelp() {
+  let requests;
+  try {
+    requests = (await api("admin/password-help")).requests;
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    setMessage($("#help-message"), "Requests couldn’t load. Refresh the page to try again.", "error");
+    return;
+  }
+  $("#help-count").hidden = !requests.length;
+  $("#help-count").textContent = requests.length;
+  $("#help-list").innerHTML = requests.length ? requests.map(item => `
+    <li>
+      <span><strong>${esc(item.name)}</strong>${item.is_owner ? ` <span class="status-pill">Owner</span>` : ""}<br>
+        <span class="hint">${esc(item.email)} · asked ${whenShort(item.requested_at)}</span></span>
+      <span class="help-actions">
+        <button type="button" class="outline" data-reset-email="${esc(item.email)}">Create reset link</button>
+        <button type="button" class="link-button danger" data-dismiss="${esc(item.user_id)}">Dismiss</button>
+      </span>
+    </li>`).join("") : `<li class="empty">No requests right now.</li>`;
+}
+
+async function createResetLink(email) {
+  setMessage($("#help-message"), "Creating link…");
+  let result;
+  try {
+    result = await api("admin/reset-links", { method: "POST", body: { email } });
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    setMessage($("#help-message"), error.message, "error");
+    return;
+  }
+  setMessage($("#help-message"), "");
+  const message = `Hi ${result.name}! Here is your Go Routes link to choose a new password. It works once and expires in ${result.expiresHours} hours:\n${result.link}`;
+  const whatsappTo = result.phone ? result.phone.replace(/[^\d]/g, "") : "";
+  const box = $("#reset-link-result");
+  box.innerHTML = `
+    <p><strong>Reset link for ${esc(result.name)}</strong> (${esc(result.email)})</p>
+    <input readonly value="${esc(result.link)}" aria-label="Reset link" id="reset-link-input">
+    <div class="editor-actions">
+      <button type="button" class="outline" id="copy-reset-link">Copy link</button>
+      <a class="button whatsapp-send" target="_blank" rel="noopener"
+         href="https://wa.me/${esc(whatsappTo)}?text=${esc(encodeURIComponent(message))}">Send on WhatsApp</a>
+    </div>
+    <p class="hint">${result.phone ? `WhatsApp opens a chat with ${esc(result.phone)} (from their last enquiry).`
+      : "WhatsApp will ask you to choose the customer’s chat."} The link works once and expires in ${result.expiresHours} hours.</p>`;
+  box.hidden = false;
+  $("#copy-reset-link").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(result.link);
+      $("#copy-reset-link").textContent = "Copied";
+    } catch {
+      $("#reset-link-input").select();
+    }
+  });
+  await loadPasswordHelp();
+}
+
+$("#help-list").addEventListener("click", async event => {
+  const create = event.target.closest("[data-reset-email]");
+  const dismiss = event.target.closest("[data-dismiss]");
+  if (create) await createResetLink(create.dataset.resetEmail);
+  if (dismiss) {
+    try {
+      await api("admin/password-help/" + dismiss.dataset.dismiss, { method: "DELETE" });
+    } catch (error) {
+      if (error.status === 401) return sessionEnded();
+    }
+    await loadPasswordHelp();
+  }
+});
+
+$("#reset-link-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  await createResetLink(form.elements.email.value.trim());
+  form.reset();
+});
+
+// ---- Recovery code -----------------------------------------------------------
+
+async function loadRecoveryStatus() {
+  try {
+    const { set } = await api("account/recovery-code");
+    $("#recovery-status").textContent = set
+      ? "✅ You have a recovery code. Creating a new one replaces it."
+      : "⚠️ You don’t have a recovery code yet.";
+    $("#recovery-create").textContent = set ? "Create a new recovery code" : "Create recovery code";
+    $("#recovery-banner").hidden = set;
+  } catch (error) {
+    if (error.status === 401) sessionEnded();
+  }
+}
+
+$("#recovery-create").addEventListener("click", async () => {
+  if (!$("#recovery-code").hidden && !confirm("Create a new code? The one shown now will stop working.")) return;
+  try {
+    const { code } = await api("account/recovery-code", { method: "POST" });
+    $("#recovery-code").innerHTML = `
+      <p>Your recovery code (shown only now):</p>
+      <p class="recovery-code">${esc(code)}</p>
+      <p class="hint">Write it down or print this page and keep it safe. It works once.</p>`;
+    $("#recovery-code").hidden = false;
+    await loadRecoveryStatus();
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    $("#recovery-status").textContent = error.message;
+  }
+});
+
+$("#recovery-banner-go").addEventListener("click", () => {
+  $("#tab-account").click();
+  $("#recovery-create").focus();
 });
 
 // ---- Start -------------------------------------------------------------------

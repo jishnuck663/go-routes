@@ -46,11 +46,13 @@ Once it’s set up, this page only shows sign-in.</p>
 
 
 <section id="view-dashboard" class="shell" hidden>
+<p class="notice" id="recovery-banner" hidden>Create a recovery code, so you can reset your password if you ever forget it.
+<button type="button" class="link-button" id="recovery-banner-go">Create it now</button></p>
 <div class="tabs" role="tablist" aria-label="Dashboard">
 <button type="button" role="tab" id="tab-packages" aria-selected="true" aria-controls="panel-packages">Packages</button>
 <button type="button" role="tab" id="tab-enquiries" aria-selected="false" aria-controls="panel-enquiries">Enquiries <span id="new-count" class="badge" hidden></span></button>
 <button type="button" role="tab" id="tab-contact" aria-selected="false" aria-controls="panel-contact">Contact details</button>
-<button type="button" role="tab" id="tab-account" aria-selected="false" aria-controls="panel-account">Account &amp; team</button>
+<button type="button" role="tab" id="tab-account" aria-selected="false" aria-controls="panel-account">Account &amp; team <span id="help-count" class="badge" hidden></span></button>
 </div>
 
 <div id="panel-packages" role="tabpanel" aria-labelledby="tab-packages">
@@ -116,6 +118,24 @@ Once it’s set up, this page only shows sign-in.</p>
 <div id="panel-account" role="tabpanel" aria-labelledby="tab-account" hidden>
 <div class="section-head"><h1>Account &amp; team</h1></div>
 <div class="account-grid">
+<section class="panel" aria-labelledby="help-title">
+<h2 id="help-title">Forgot-password requests</h2>
+<p class="hint">Customers who tap “Forgot password?” appear here. Create a reset link and send it to them, for example on WhatsApp. Links work once and expire after 24 hours.</p>
+<ul id="help-list" class="team-list"></ul>
+<form id="reset-link-form" class="team-form">
+<label>Or create a reset link for any account email<input type="email" name="email" required></label>
+<button type="submit" class="outline">Create link</button>
+</form>
+<div id="reset-link-result" class="reset-result" hidden></div>
+<p id="help-message" class="editor-message" role="status"></p>
+</section>
+<section class="panel" aria-labelledby="recovery-title">
+<h2 id="recovery-title">Recovery code</h2>
+<p class="hint">If you forget your password, use this code with “Sign in → Forgot password? → Owner? Reset with your recovery code”. Each code works once. Keep it somewhere safe, like a notebook, not in this website.</p>
+<p id="recovery-status"></p>
+<div id="recovery-code" class="reset-result" hidden></div>
+<div class="editor-actions"><button type="button" class="button" id="recovery-create">Create recovery code</button></div>
+</section>
 <form id="password-form" class="panel">
 <h2>Change your password</h2>
 <label>Current password<input type="password" name="current" autocomplete="current-password" required></label>

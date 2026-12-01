@@ -73,8 +73,12 @@ Drafts and their photos are hidden from customers; the API enforces this.
 - Sessions are random tokens in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, stored hashed, valid for 30 days.
 - After 10 wrong passwords, sign-in for that email is paused for 15 minutes.
 - Requests that change data must send the `x-go-routes: 1` header, which blocks cross-site form attacks.
-- There is no “forgot password” email yet. To reset a customer’s password, delete their row in the `users` table
-  (D1 console) and ask them to register again.
+- **Forgot password (free, no email):** customers tap *Sign in → Forgot password?*; the request appears under
+  *Dashboard → Account & team*, where an owner creates a one-time reset link (valid 24 hours) and sends it with
+  *Send on WhatsApp* or *Copy link*. Owners can also create a reset link for any account, including another owner.
+- **Owner recovery code:** under *Account & team*, an owner creates a recovery code and keeps it safe. If they forget
+  their password: *Sign in → Forgot password? → Owner? Reset with your recovery code*. Each code works once.
+  Codes, reset links and passwords are stored only as hashes.
 
 ## Run locally
 

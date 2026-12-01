@@ -44,7 +44,7 @@ export default {
 // ---- Schema -------------------------------------------------------------------
 
 // Bump when worker/schema.js changes, so existing databases get the new tables.
-const SCHEMA_VERSION = "2";
+const SCHEMA_VERSION = "3";
 let schemaSetup = null;
 
 // Runs at most once per Worker instance, shared by requests that arrive together. A quick read of the
@@ -96,6 +96,14 @@ async function route(request, env, url) {
   if (section === "setup" && method === "GET") return json({ needsOwner: !(await ownerExists(env.DB)) });
   if (section === "setup" && method === "POST") return setupOwner(request, env.DB);
   if (section === "account" && id === "password" && method === "POST") return changePassword(request, env.DB, user);
+  if (section === "account" && id === "recovery-code" && method === "GET") {
+    requireOwner(user);
+    return json({ set: Boolean(await env.DB.prepare("SELECT 1 FROM recovery_codes WHERE user_id = ?").bind(user.id).first()) });
+  }
+  if (section === "account" && id === "recovery-code" && method === "POST") return createRecoveryCode(env.DB, user);
+  if (section === "password-help" && method === "POST") return requestPasswordHelp(request, env.DB);
+  if (section === "password-reset" && method === "POST") return resetWithLink(request, env.DB);
+  if (section === "recover" && method === "POST") return recoverWithCode(request, env.DB);
   if (section === "register" && method === "POST") return register(request, env.DB);
   if (section === "login" && method === "POST") return login(request, env.DB);
   if (section === "logout" && method === "POST") return logout(request, env.DB);
@@ -153,6 +161,12 @@ async function route(request, env, url) {
       return json({ enquiries: results });
     }
     if (resource === "site" && method === "PUT") return saveContact(request, env.DB);
+    if (resource === "password-help" && method === "GET") return listPasswordHelp(env.DB);
+    if (resource === "password-help" && method === "DELETE" && resourceId) {
+      await env.DB.prepare("DELETE FROM password_help WHERE user_id = ?").bind(resourceId).run();
+      return json({ ok: true });
+    }
+    if (resource === "reset-links" && method === "POST") return createResetLink(request, env.DB);
     if (resource === "team" && method === "GET") {
       const { results } = await env.DB.prepare("SELECT id, name, email FROM users WHERE is_owner = 1 ORDER BY created_at").all();
       return json({ owners: results });
@@ -586,4 +600,124 @@ async function chat(request, env) {
   const reply = String(result?.choices?.[0]?.message?.content ?? result?.response ?? "").trim();
   if (!reply) throw new HttpError(503, "The trip assistant couldn’t answer that. Please try again, or continue on WhatsApp.");
   return json({ reply });
+}
+
+
+// ---- Forgot password (free: no email) -------------------------------------------
+// Customers ask for help; an owner creates a one-time reset link and sends it (e.g. on WhatsApp).
+// Owners can also reset their own password with a recovery code they saved earlier.
+
+const RESET_LINK_HOURS = 24;
+const RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
+
+const normaliseCode = code => String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+async function tooManyAttempts(db, key) {
+  const attempts = await db.prepare("SELECT failures, window_start FROM login_attempts WHERE email = ?").bind(key).first();
+  return attempts && Date.now() - attempts.window_start < LOGIN_WINDOW_MS && attempts.failures >= MAX_FAILED_LOGINS;
+}
+
+async function recordFailure(db, key) {
+  const now = Date.now();
+  await db.prepare(
+    `INSERT INTO login_attempts (email, failures, window_start) VALUES (?, 1, ?)
+     ON CONFLICT (email) DO UPDATE SET failures = CASE WHEN ? - window_start < ? THEN failures + 1 ELSE 1 END,
+       window_start = CASE WHEN ? - window_start < ? THEN window_start ELSE ? END`
+  ).bind(key, now, now, LOGIN_WINDOW_MS, now, LOGIN_WINDOW_MS, now).run();
+}
+
+async function setPassword(db, userId, password) {
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+  await db.batch([
+    db.prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?").bind(await hashPassword(password, salt), salt, userId),
+    db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId), // sign out everywhere
+    db.prepare("DELETE FROM password_resets WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM password_help WHERE user_id = ?").bind(userId)
+  ]);
+}
+
+async function requestPasswordHelp(request, db) {
+  const body = await readJson(request);
+  const email = text(body.email, 254, "Email", { required: true }).toLowerCase();
+  const user = await db.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  // Same answer whether or not the account exists, so nobody can test which emails have accounts.
+  if (user) {
+    await db.prepare("INSERT OR REPLACE INTO password_help (user_id, requested_at) VALUES (?, ?)")
+      .bind(user.id, new Date().toISOString()).run();
+  }
+  return json({ ok: true });
+}
+
+async function listPasswordHelp(db) {
+  const { results } = await db.prepare(
+    `SELECT h.user_id, h.requested_at, u.name, u.email, u.is_owner,
+       (SELECT phone FROM enquiries e WHERE e.user_id = h.user_id AND e.phone IS NOT NULL ORDER BY e.created_at DESC LIMIT 1) AS phone
+     FROM password_help h JOIN users u ON u.id = h.user_id ORDER BY h.requested_at DESC LIMIT 50`).all();
+  return json({ requests: results });
+}
+
+async function createResetLink(request, db) {
+  const email = text((await readJson(request)).email, 254, "Email", { required: true }).toLowerCase();
+  const user = await db.prepare(
+    `SELECT u.id, u.name, u.email,
+       (SELECT phone FROM enquiries e WHERE e.user_id = u.id AND e.phone IS NOT NULL ORDER BY e.created_at DESC LIMIT 1) AS phone
+     FROM users u WHERE u.email = ?`).bind(email).first();
+  if (!user) throw new HttpError(404, "No account uses this email.");
+  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
+  const expires = new Date(Date.now() + RESET_LINK_HOURS * 3600000).toISOString();
+  await db.batch([
+    db.prepare("DELETE FROM password_resets WHERE user_id = ? OR expires_at < ?").bind(user.id, new Date().toISOString()),
+    db.prepare("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)").bind(await sha256(token), user.id, expires),
+    db.prepare("DELETE FROM password_help WHERE user_id = ?").bind(user.id)
+  ]);
+  const link = new URL("/?reset=" + token, request.url).href;
+  return json({ link, name: user.name, email: user.email, phone: user.phone, expiresHours: RESET_LINK_HOURS });
+}
+
+async function resetWithLink(request, db) {
+  const body = await readJson(request);
+  const token = typeof body.token === "string" && /^[0-9a-f]{64}$/.test(body.token) ? body.token : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  const row = token && await db.prepare(
+    "SELECT r.user_id FROM password_resets r WHERE r.token_hash = ? AND r.expires_at > ?"
+  ).bind(await sha256(token), new Date().toISOString()).first();
+  if (!row) throw new HttpError(400, "This reset link has expired or was already used. Ask the Go Routes team for a new one.");
+  checkNewPassword(password);
+  await setPassword(db, row.user_id, password);
+  const user = await db.prepare("SELECT * FROM users WHERE id = ?").bind(row.user_id).first();
+  return startSession(request, db, user);
+}
+
+async function createRecoveryCode(db, user) {
+  requireOwner(user);
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const raw = [...bytes].map(b => RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length]).join("");
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+  await db.prepare(
+    "INSERT OR REPLACE INTO recovery_codes (user_id, code_hash, salt, created_at) VALUES (?, ?, ?, ?)"
+  ).bind(user.id, await hashPassword(raw, salt), salt, new Date().toISOString()).run();
+  return json({ code: raw.match(/.{4}/g).join("-") });
+}
+
+async function recoverWithCode(request, db) {
+  const body = await readJson(request);
+  const email = text(body.email, 254, "Email", { required: true }).toLowerCase();
+  const code = normaliseCode(body.code);
+  const password = typeof body.password === "string" ? body.password : "";
+  const key = "recover:" + email;
+  if (await tooManyAttempts(db, key)) throw new HttpError(429, "Too many attempts. Please wait 15 minutes and try again.");
+  const row = await db.prepare(
+    "SELECT u.*, r.code_hash, r.salt AS code_salt FROM users u JOIN recovery_codes r ON r.user_id = u.id WHERE u.email = ?"
+  ).bind(email).first();
+  const valid = row && code.length === 16 && sameText(await hashPassword(code, row.code_salt), row.code_hash);
+  if (!valid) {
+    await recordFailure(db, key);
+    throw new HttpError(400, "That email and recovery code don’t match.");
+  }
+  checkNewPassword(password);
+  await setPassword(db, row.id, password);
+  // A recovery code works once; the owner creates a new one from the dashboard.
+  await db.prepare("DELETE FROM recovery_codes WHERE user_id = ?").bind(row.id).run();
+  await db.prepare("DELETE FROM login_attempts WHERE email = ?").bind(key).run();
+  return startSession(request, db, row);
 }

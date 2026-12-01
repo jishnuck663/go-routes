@@ -156,9 +156,101 @@ function requireSignIn(action, reason) {
 function openSignIn(reason = "Sign in to save packages and send enquiries.") {
   if (details.open) details.close();
   accountForm.setMode("signin");
+  showForgot(false);
   $("#signin-reason").textContent = reason + " New here? Creating an account takes a few seconds.";
   signin.showModal();
 }
+
+// ---- Forgot password (no email: the team sends a reset link, or owners use a recovery code) ----
+
+function showForgot(open) {
+  $("#forgot-panel").hidden = !open;
+  $("#signin-form").hidden = open;
+  $("#forgot-open").hidden = open;
+  $("#signin-reason").hidden = open;
+  $("#signin-title").textContent = open ? "Forgot password" : "Sign in";
+  if (open) {
+    for (const id of ["#forgot-status", "#recover-status"]) $(id).textContent = "";
+    $("#forgot-whatsapp").hidden = true;
+    $("#forgot-form").elements.email.value = $("#signin-form").elements.email.value;
+    $("#forgot-form").elements.email.focus();
+  }
+}
+
+$("#forgot-open").addEventListener("click", () => showForgot(true));
+$("#forgot-back").addEventListener("click", () => showForgot(false));
+
+$("#forgot-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const email = form.elements.email.value.trim();
+  const button = form.querySelector("[type=submit]");
+  button.disabled = true;
+  $("#forgot-status").textContent = "Sending…";
+  try {
+    await api("password-help", { method: "POST", body: { email } });
+    $("#forgot-status").textContent = `Thanks. If ${email} has an account, the Go Routes team will send you a reset link.`;
+    if (state.contact.whatsapp) {
+      $("#forgot-whatsapp").href = whatsappLink(state.contact.whatsapp,
+        `Hi Go Routes! I forgot my password for ${email}. Could you send me a reset link?`);
+      $("#forgot-whatsapp").hidden = false;
+    }
+  } catch (error) {
+    $("#forgot-status").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// Signing in after a password reset or recovery: owners go to the dashboard, customers stay here.
+async function afterPasswordReset(user, dialog) {
+  if (user.isOwner) {
+    location.href = "admin.html";
+    return;
+  }
+  dialog.close();
+  await setUser(user);
+}
+
+$("#recover-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget);
+  $("#recover-status").textContent = "Checking…";
+  try {
+    const { user } = await api("recover", {
+      method: "POST",
+      body: { email: data.get("email").trim(), code: data.get("code"), password: data.get("password") }
+    });
+    $("#recover-status").textContent = "Password changed.";
+    await afterPasswordReset(user, signin);
+  } catch (error) {
+    $("#recover-status").textContent = error.message;
+  }
+});
+
+const resetDialog = $("#reset-dialog");
+let resetToken = null;
+
+$("#reset-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("[type=submit]");
+  button.disabled = true;
+  $("#reset-status").textContent = "Saving…";
+  try {
+    const { user } = await api("password-reset", {
+      method: "POST",
+      body: { token: resetToken, password: form.elements.password.value }
+    });
+    form.reset();
+    $("#reset-status").textContent = "";
+    await afterPasswordReset(user, resetDialog);
+  } catch (error) {
+    $("#reset-status").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 function renderAccount() {
   const account = $("#account");
@@ -406,6 +498,13 @@ if (state.online) {
 
   // Other pages send signed-out visitors here: ?signin=1 opens sign-in, ?signin=enquiries also returns them afterwards.
   const params = new URLSearchParams(location.search);
+  // Reset link from the team: /?reset=<token>
+  const reset = params.get("reset");
+  if (reset) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    resetToken = reset;
+    resetDialog.showModal();
+  }
   const signinFor = params.get("signin");
   if (signinFor !== null) {
     history.replaceState(null, "", location.pathname + location.hash);
