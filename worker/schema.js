@@ -64,6 +64,11 @@ export const SCHEMA = [
     status TEXT NOT NULL DEFAULT 'new',
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS enquiry_seen (
+    enquiry_id TEXT PRIMARY KEY REFERENCES enquiries(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seen_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
   `CREATE TABLE IF NOT EXISTS password_resets (
     token_hash TEXT PRIMARY KEY,

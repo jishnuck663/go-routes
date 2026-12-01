@@ -1,6 +1,6 @@
 // Customer "My account" page: saved trips, travel history, enquiries and preferences.
 // Everything is stored on the account (not in this browser), so it's the same on every device.
-import { api, esc, getMe, signOut, photoUrl, durationLabel } from "./lib.js";
+import { api, esc, getMe, signOut, photoUrl, durationLabel, customerHeader, wireAccountMenu } from "./lib.js";
 
 const $ = selector => document.querySelector(selector);
 const when = value => new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -9,7 +9,11 @@ const day = value => new Date(value).toLocaleDateString("en-IN", { dateStyle: "m
 let user = null;
 try { user = await getMe(); } catch { /* treated as signed out */ }
 
-const state = { packages: new Map(), favourites: [], history: [] };
+const state = { packages: new Map(), favourites: [], history: [], phone: "" };
+
+function renderHeader() {
+  $("#account").innerHTML = customerHeader(user, { saved: state.favourites.length, phone: state.phone, onSite: false });
+}
 
 const coverPhoto = trip => (trip.photos.length && photoUrl(trip.photos[0])) || "assets/hero.jpg";
 const tripLink = trip => "index.html?trip=" + encodeURIComponent(trip.id);
@@ -27,6 +31,7 @@ function miniTrip(trip, extra) {
 }
 
 function renderSaved() {
+  renderHeader();
   const trips = state.favourites.map(id => state.packages.get(id)).filter(Boolean);
   $("#saved-empty").hidden = trips.length > 0;
   $("#saved-list").innerHTML = trips.map(trip => miniTrip(trip, `
@@ -51,7 +56,7 @@ function renderEnquiries(enquiries) {
       <div class="enquiry-head">
         <h3>${esc(item.package_name || item.destination)}</h3>
         <span class="status-pill ${item.status === "replied" ? "live" : ""}">
-          ${item.status === "replied" ? "Replied" : "Waiting for reply"}</span>
+          ${item.status === "replied" ? (item.seen ? "Replied" : "New reply") : "Waiting for reply"}</span>
       </div>
       <p class="hint">Sent ${when(item.created_at)}</p>
       <dl>
@@ -90,10 +95,15 @@ if (!user) {
 } else if (user.isOwner) {
   location.replace("admin.html");
 } else {
-  $("#account").innerHTML = `
-    <span class="signed-in-as">${esc(user.email)}</span>
-    <button type="button" class="link-button" id="sign-out">Sign out</button>`;
-  $("#sign-out").addEventListener("click", () => signOut().finally(() => location.replace("index.html")));
+  renderHeader();
+  wireAccountMenu();
+  document.addEventListener("click", event => {
+    if (event.target.closest("[data-signout]")) signOut().finally(() => location.replace("index.html"));
+  });
+  api("site").then(({ contact }) => {
+    state.phone = contact.phone || contact.whatsapp || "";
+    renderHeader();
+  }).catch(() => { /* the call button is optional */ });
   if (user.name) $("#account-title").textContent = `Hi, ${user.name.split(" ")[0]}`;
 
   try {
@@ -107,6 +117,13 @@ if (!user) {
     renderSaved();
     renderHistory();
     renderEnquiries(enquiries.enquiries);
+    // Seeing the list counts as reading the replies: clear the dot on the account menu.
+    if (user.unreadReplies) {
+      api("enquiries/seen", { method: "POST" }).then(() => {
+        user.unreadReplies = 0;
+        renderHeader();
+      }).catch(() => {});
+    }
     renderPreferences(preferences.preferences);
     if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
   } catch (error) {

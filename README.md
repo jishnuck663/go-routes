@@ -10,6 +10,9 @@ One sign-in for everyone: the **Sign in** link in the website header.
   saved favourites, recently viewed trips (travel history), their enquiries and replies, and travel preferences
   (destination, style, travellers, phone) that start the trip finder and fill in enquiry forms.
   All of it is stored on the account in D1, so it is the same on every device they sign in on.
+- Signed-in customers see a header with a **call** button (the phone from Contact details), a **♥** with their
+  saved count, and an **account menu** (My account, Saved trips, Recently viewed, My enquiries, Preferences,
+  Sign out). A red dot on the menu means the team has replied to an enquiry they haven't opened yet.
 - **Owners** use the same Sign in and are taken straight to the dashboard (`/admin`) to manage packages,
   photos, contact details, enquiries and the team. Signing out returns to the website.
 - Customers who open `/admin` are sent back to the website; signed-out visitors are shown the Sign in.

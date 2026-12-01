@@ -232,3 +232,26 @@
 .preferences-form .form-actions{grid-column:1/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .preferences-form .form-actions p{margin:0}
 @media(max-width:580px){.preferences-form{grid-template-columns:1fr}}
+/* Customer header: call button, saved heart, account menu */
+.account{gap:12px}
+.icon-button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:42px;height:42px;padding:0 10px;border:0;border-radius:21px;background:transparent;color:var(--brand);font-weight:700;text-decoration:none;cursor:pointer}
+.icon-button:hover{background:#e8f3fd}
+.heart-button{color:#d6336c}
+.heart-button .count{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--brand);color:#fff;font-size:.7rem;line-height:18px;text-align:center}
+.call-number{font-size:.92rem;white-space:nowrap}
+.account-menu{position:relative}
+.account-button{position:relative;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 4px;border:1px solid var(--line);border-radius:22px;background:#fff;color:var(--ink);font-weight:700;cursor:pointer}
+.account-button:hover,.account-button[aria-expanded=true]{border-color:var(--brand)}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--brand);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:.95rem}
+.caret{color:var(--muted);font-size:.8rem}
+.unread-dot{position:absolute;top:2px;left:30px;width:11px;height:11px;border-radius:50%;background:#e03131;border:2px solid #fff}
+.account-menu-list{position:absolute;right:0;top:calc(100% + 8px);z-index:30;min-width:230px;padding:8px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px #10294a2e;display:grid}
+.account-menu-list[hidden]{display:none}
+.account-menu-list a,.account-menu-list button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px 12px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-weight:600;text-align:left;text-decoration:none;cursor:pointer}
+.account-menu-list a:hover,.account-menu-list button:hover,.account-menu-list a:focus-visible,.account-menu-list button:focus-visible{background:#edf6ff;color:var(--brand)}
+.account-menu-list [data-signout]{border-top:1px solid var(--line);border-radius:0 0 8px 8px;margin-top:4px;color:var(--muted)}
+.menu-email{margin:4px 12px 8px;color:var(--muted);font-size:.82rem;overflow-wrap:anywhere}
+.badge{background:#e03131;color:#fff;border-radius:10px;padding:1px 8px;font-size:.72rem;font-weight:700}
+@media(max-width:1100px){.call-number{display:none}.call-button{padding:0}}
+@media(max-width:700px){.account-name,.caret{display:none}.account-button{padding:0 4px}}
+@media(max-width:580px){.account{gap:4px}.icon-button{min-width:38px;height:38px}}

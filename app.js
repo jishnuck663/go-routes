@@ -1,4 +1,4 @@
-import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm, whatsappLink } from "./lib.js";
+import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm, whatsappLink, customerHeader, wireAccountMenu } from "./lib.js";
 import { samplePackages } from "./samples.js";
 
 const $ = selector => document.querySelector(selector);
@@ -268,17 +268,17 @@ function renderAccount() {
     account.innerHTML = "";
     return;
   }
-  if (!state.user) {
-    account.innerHTML = `<button type="button" class="link-button" data-signin>Sign in</button>`;
+  if (state.user?.isOwner) {
+    account.innerHTML = `<a href="admin.html" class="link-button">Owner dashboard</a>
+       <button type="button" class="link-button" data-signout>Sign out</button>`;
     return;
   }
-  account.innerHTML = state.user.isOwner
-    ? `<a href="admin.html" class="link-button">Owner dashboard</a>
-       <button type="button" class="link-button" data-signout>Sign out</button>`
-    : `<a href="enquiries.html" class="link-button">My account</a>
-       <button type="button" class="link-button" data-show-saved>Saved (${state.favourites.size})</button>
-       <button type="button" class="link-button" data-signout>Sign out</button>`;
+  account.innerHTML = customerHeader(state.user, {
+    saved: state.favourites.size,
+    phone: state.contact.phone || state.contact.whatsapp || ""
+  });
 }
+wireAccountMenu();
 
 async function loadFavourites() {
   state.favourites = new Set();
@@ -315,6 +315,10 @@ async function savePreferences(changes) {
 }
 
 async function setUser(user) {
+  // Sign-in returns the basic account; /api/me adds the unread-reply count for the account menu.
+  if (user && !user.isOwner && user.unreadReplies === undefined) {
+    try { user = (await getMe()) || user; } catch { /* the dot is optional */ }
+  }
   state.user = user;
   if (!user) state.savedOnly = false;
   await Promise.all([loadFavourites(), loadPreferences()]);
@@ -507,6 +511,7 @@ const digits = number => number.replace(/[^\d+]/g, "");
 
 function renderContact(contact) {
   state.contact = contact;
+  renderAccount(); // shows the call button in the header
   const { phone, whatsapp, email, address, hours } = contact;
   if (!phone && !whatsapp && !email && !address) return;
   const actions = [

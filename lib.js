@@ -98,3 +98,70 @@ export function wireAccountForm(form, status, onSignedIn) {
   setMode("signin");
   return { setMode };
 }
+
+// ---- Customer header: call button, saved heart, account menu (shared by the website and My account) ----
+
+const PHONE_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z"/></svg>`;
+const HEART_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 4.3 2.4.7-1.2 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21Z"/></svg>`;
+
+export const telLink = number => "tel:" + String(number).replace(/[^\d+]/g, "");
+
+// Returns the header HTML. `onSite` is true on the main website, where Saved filters the package list in place.
+export function customerHeader(user, { saved = 0, phone = "", onSite = true } = {}) {
+  const call = phone
+    ? `<a class="icon-button call-button" href="${esc(telLink(phone))}" title="Call us: ${esc(phone)}" aria-label="Call us on ${esc(phone)}">${PHONE_ICON}<span class="call-number">${esc(phone)}</span></a>`
+    : "";
+  if (!user) return `${call}<button type="button" class="link-button" data-signin>Sign in</button>`;
+  const unread = user.unreadReplies || 0;
+  const first = (user.name || user.email).trim().split(/\s+/)[0];
+  const savedLabel = `Saved trips (${saved})`;
+  const heart = onSite
+    ? `<button type="button" class="icon-button heart-button" data-show-saved title="${savedLabel}" aria-label="${savedLabel}">${HEART_ICON}${saved ? `<span class="count">${saved}</span>` : ""}</button>`
+    : `<a class="icon-button heart-button" href="#saved" title="${savedLabel}" aria-label="${savedLabel}">${HEART_ICON}${saved ? `<span class="count">${saved}</span>` : ""}</a>`;
+  const page = onSite ? "enquiries.html" : "";
+  return `${call}${heart}
+    <div class="account-menu">
+      <button type="button" class="account-button" aria-haspopup="true" aria-expanded="false" aria-controls="account-menu-list"
+        aria-label="Account menu for ${esc(first)}${unread ? `, ${unread} new ${unread === 1 ? "reply" : "replies"}` : ""}">
+        <span class="avatar" aria-hidden="true">${esc(first.charAt(0).toUpperCase())}</span>
+        <span class="account-name">${esc(first)}</span><span class="caret" aria-hidden="true">▾</span>
+        ${unread ? `<span class="unread-dot" aria-hidden="true"></span>` : ""}
+      </button>
+      <div class="account-menu-list" id="account-menu-list" hidden>
+        <p class="menu-email">${esc(user.email)}</p>
+        <a href="${page || "#"}">My account</a>
+        ${onSite ? `<button type="button" data-show-saved>♥ Saved trips (${saved})</button>` : `<a href="#saved">♥ Saved trips (${saved})</a>`}
+        <a href="${page}#history">Recently viewed</a>
+        <a href="${page}#enquiries">My enquiries${unread ? ` <span class="badge">${unread} new</span>` : ""}</a>
+        <a href="${page}#preferences">Preferences</a>
+        <button type="button" data-signout>Sign out</button>
+      </div>
+    </div>`;
+}
+
+// Opens and closes the account menu (click, Escape, clicking elsewhere). Call once per page.
+export function wireAccountMenu() {
+  const close = (focus = false) => {
+    const button = document.querySelector(".account-button");
+    const list = document.querySelector(".account-menu-list");
+    if (!list || list.hidden) return;
+    list.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    if (focus) button.focus();
+  };
+  document.addEventListener("click", event => {
+    const button = event.target.closest(".account-button");
+    if (button) {
+      const list = document.querySelector(".account-menu-list");
+      list.hidden = !list.hidden;
+      button.setAttribute("aria-expanded", String(!list.hidden));
+      // Keyboard users (Enter/Space: detail 0) land on the first item; mouse users keep focus on the button.
+      if (!list.hidden && event.detail === 0) list.querySelector("a,button")?.focus();
+      return;
+    }
+    if (event.target.closest(".account-menu-list a, .account-menu-list button") || !event.target.closest(".account-menu")) close();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") close(true);
+  });
+}

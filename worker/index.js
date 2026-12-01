@@ -44,7 +44,7 @@ export default {
 // ---- Schema -------------------------------------------------------------------
 
 // Bump when worker/schema.js changes, so existing databases get the new tables.
-const SCHEMA_VERSION = "4";
+const SCHEMA_VERSION = "5";
 let schemaSetup = null;
 
 // Runs at most once per Worker instance, shared by requests that arrive together. A quick read of the
@@ -90,7 +90,11 @@ async function route(request, env, url, ctx) {
   const [section, id] = parts;
   const user = await currentUser(request, env.DB);
 
-  if (section === "me" && method === "GET") return json({ user: publicUser(user) });
+  if (section === "me" && method === "GET") {
+    const me = publicUser(user);
+    if (me && !me.isOwner) me.unreadReplies = await unreadReplies(env.DB, user.id);
+    return json({ user: me });
+  }
   if (section === "site" && method === "GET") {
     return json({ contact: await getContact(env.DB), chat: Boolean(env.AI), mail: mailConfigured(env) });
   }
@@ -176,12 +180,21 @@ async function route(request, env, url, ctx) {
     }
   }
 
+  // Opening "My enquiries" marks the team's replies as read, which clears the dot on the account menu.
+  if (section === "enquiries" && id === "seen" && method === "POST") {
+    requireUser(user);
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO enquiry_seen (enquiry_id, user_id, seen_at)
+       SELECT id, user_id, ? FROM enquiries WHERE user_id = ? AND status = 'replied'`).bind(new Date().toISOString(), user.id).run();
+    return json({ ok: true });
+  }
   if (section === "enquiries" && method === "POST") return createEnquiry(request, env, user, ctx);
   if (section === "enquiries" && method === "GET") {
     requireUser(user);
     const { results } = await env.DB.prepare(
-      `SELECT e.id, e.destination, e.travel_date, e.travellers, e.notes, e.status, e.created_at, p.name AS package_name
-       FROM enquiries e LEFT JOIN packages p ON p.id = e.package_id
+      `SELECT e.id, e.destination, e.travel_date, e.travellers, e.notes, e.status, e.created_at, p.name AS package_name,
+              (s.enquiry_id IS NOT NULL) AS seen
+       FROM enquiries e LEFT JOIN packages p ON p.id = e.package_id LEFT JOIN enquiry_seen s ON s.enquiry_id = e.id
        WHERE e.user_id = ? ORDER BY e.created_at DESC`).bind(user.id).all();
     return json({ enquiries: results });
   }
@@ -236,7 +249,11 @@ async function route(request, env, url, ctx) {
     if (resource === "enquiries" && method === "PATCH" && resourceId) {
       const { status } = await readJson(request);
       if (!["new", "replied"].includes(status)) throw new HttpError(400, "Invalid status");
-      await env.DB.prepare("UPDATE enquiries SET status = ? WHERE id = ?").bind(status, resourceId).run();
+      // A new reply should show as unread again for the customer.
+      await env.DB.batch([
+        env.DB.prepare("UPDATE enquiries SET status = ? WHERE id = ?").bind(status, resourceId),
+        env.DB.prepare("DELETE FROM enquiry_seen WHERE enquiry_id = ?").bind(resourceId)
+      ]);
       return json({ ok: true });
     }
   }
@@ -258,6 +275,13 @@ const text = (value, max, label, { required = false } = {}) => {
 };
 
 const HISTORY_LIMIT = 12;
+
+async function unreadReplies(db, userId) {
+  const row = await db.prepare(
+    `SELECT COUNT(*) AS count FROM enquiries e LEFT JOIN enquiry_seen s ON s.enquiry_id = e.id
+     WHERE e.user_id = ? AND e.status = 'replied' AND s.enquiry_id IS NULL`).bind(userId).first();
+  return row.count;
+}
 const TRAVEL_STYLES = ["Honeymoon", "Family", "Adventure", "Pilgrimage"];
 
 // A customer's saved choices, used to pre-fill the trip finder and the enquiry form on any device.
