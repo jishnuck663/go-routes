@@ -15,10 +15,10 @@ Until `config.js` is filled in, the site shows the built-in sample packages and 
 3. **Connect the website.** In *Project Settings → API*, copy the *Project URL* and the *anon public* key into `config.js`.
    The anon key is designed to be public; row-level security in the schema controls who can read and change what.
 4. **Allow sign-in links back to the site.** In *Authentication → URL Configuration*, set *Site URL* to the live site
-   (for example `https://jishnuck663.github.io/go-routes/`) and add these to *Redirect URLs*:
-   - `https://jishnuck663.github.io/go-routes/**`
+   (`https://go-routes.go-routes.workers.dev`) and add these to *Redirect URLs*:
+   - `https://go-routes.go-routes.workers.dev/**`
    - `http://localhost:8000/**` (for testing locally)
-5. **Make yourself the owner.** Open `/admin.html`, sign in with your email, and open the link you receive.
+5. **Make yourself the owner.** Open `/admin` (`/admin.html` locally), sign in with your email, and open the link you receive.
    The page will show a one-line SQL command with your user ID. Run it in the SQL editor and refresh.
 
 Supabase's built-in email sender is limited to a few emails per hour. Before launch, set up your own SMTP
