@@ -1,28 +1,33 @@
 # Go Routes
 
-Static travel website with an owner dashboard, backed by [Supabase](https://supabase.com).
+Travel website on Cloudflare Workers with an owner dashboard.
 
-- **Customers** browse published packages without an account. Signing in (an emailed link, no password) lets them save favourites and send enquiries.
-- **The owner** signs in at `/admin.html` to add and edit packages, upload photos, save drafts, publish or unpublish, and read enquiries.
+- **Customers** browse published packages without an account. Creating a free account (email and password) lets them save favourites and send enquiries.
+- **The owner** signs in at `/admin` to add and edit packages, upload photos, save drafts, publish or unpublish, and read enquiries.
 
-Until `config.js` is filled in, the site shows the built-in sample packages and the enquiry form downloads a text brief, like before.
+## How it's built
 
-## Setup
+| Part | Where |
+| --- | --- |
+| Website pages | `index.html`, `app.js` (public), `admin.html`, `admin.js` (owner), `style.css`, `assets/` |
+| API | `worker/index.js`, served at `/api/*` |
+| Database | Cloudflare **D1** (binding `DB`), tables in `worker/schema.js` |
+| Photos | Cloudflare **KV** (binding `PHOTOS`) |
+| Deploy settings | `wrangler.jsonc`; `.assetsignore` lists files that are not served |
 
-1. **Create a Supabase project** at supabase.com (free tier is fine).
-2. **Create the database.** In the Supabase dashboard, open *SQL Editor*, paste the contents of `supabase/schema.sql` and run it.
-   To start with the existing sample trips, also run `supabase/seed.sql`.
-3. **Connect the website.** In *Project Settings → API*, copy the *Project URL* and the *anon public* key into `config.js`.
-   The anon key is designed to be public; row-level security in the schema controls who can read and change what.
-4. **Allow sign-in links back to the site.** In *Authentication → URL Configuration*, set *Site URL* to the live site
-   (`https://go-routes.go-routes.workers.dev`) and add these to *Redirect URLs*:
-   - `https://go-routes.go-routes.workers.dev/**`
-   - `http://localhost:8000/**` (for testing locally)
-5. **Make yourself the owner.** Open `/admin` (`/admin.html` locally), sign in with your email, and open the link you receive.
-   The page will show a one-line SQL command with your user ID. Run it in the SQL editor and refresh.
+Pushing to `main` on GitHub deploys automatically through Cloudflare Workers Builds.
+On the first deploy, Wrangler creates the D1 database and the KV namespace, and the Worker creates its
+tables and loads the sample packages on its first request. No setup in the dashboard is needed for that.
 
-Supabase's built-in email sender is limited to a few emails per hour. Before launch, set up your own SMTP
-provider under *Authentication → Emails → SMTP settings* so customers reliably receive sign-in links.
+## Make yourself the owner (once)
+
+1. Open the site, choose **Sign in → Create an account**, and register with your email.
+2. In the Cloudflare dashboard, open **Storage & databases → D1**, open the **go-routes** database and choose **Console**.
+3. Run, with your email:
+   ```sql
+   UPDATE users SET is_owner = 1 WHERE email = 'you@example.com';
+   ```
+4. Open `/admin` and refresh. A **Manage packages** link also appears in the site header.
 
 ## How packages work
 
@@ -36,22 +41,18 @@ provider under *Authentication → Emails → SMTP settings* so customers reliab
 | Photos | Up to 12; the first is the cover. Large phone photos are resized before upload |
 
 A draft only needs a name. Publishing requires a destination, style, description and itinerary.
-Drafts and their photos are invisible to customers; the database enforces this, not just the page.
+Drafts and their photos are hidden from customers; the API enforces this.
+
+## Accounts and security
+
+- Passwords are hashed with PBKDF2-SHA256 (100,000 iterations) and a random salt; they are never stored as typed.
+- Sessions are random tokens in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, stored hashed, valid for 30 days.
+- After 10 wrong passwords, sign-in for that email is paused for 15 minutes.
+- Requests that change data must send the `x-go-routes: 1` header, which blocks cross-site form attacks.
+- There is no “forgot password” email yet. To reset a customer’s password, delete their row in the `users` table
+  (D1 console) and ask them to register again.
 
 ## Run locally
 
-```sh
-python -m http.server 8000
-```
-
-Then open http://localhost:8000. Pages use ES modules, so opening `index.html` directly from disk won't work.
-
-## Files
-
-- `index.html`, `app.js`: public site
-- `admin.html`, `admin.js`: owner dashboard
-- `lib.js`: Supabase client and shared helpers
-- `config.js`: Supabase URL and anon key
-- `samples.js`: packages shown before Supabase is connected
-- `supabase/schema.sql`: tables, security rules and the photo bucket
-- `supabase/seed.sql`: optional sample packages
+Needs Node.js. `npx wrangler dev` runs the site, API, and a local D1/KV at http://localhost:8787.
+A plain file server (`python -m http.server`) shows the built-in sample packages only, without accounts.

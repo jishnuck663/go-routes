@@ -27,10 +27,12 @@
 <section id="view-signin" class="panel narrow" hidden>
 <p class="eyebrow">OWNER ACCESS</p>
 <h1>Sign in to manage packages</h1>
-<p>We’ll email you a sign-in link.</p>
 <form id="signin-form" class="stack">
+<label data-name-field hidden>Your name<input name="name" autocomplete="name" maxlength="120"></label>
 <label>Email<input type="email" name="email" autocomplete="email" required></label>
-<button class="button" type="submit">Email me a sign-in link</button>
+<label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+<button class="button" type="submit">Sign in</button>
+<button class="link-button" type="button" data-mode>New here? Create an account</button>
 <p id="signin-status" role="status"></p>
 </form>
 </section>

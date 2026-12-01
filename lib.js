@@ -1,28 +1,37 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+// Shared helpers for the public site and the owner dashboard. Talks to the Worker API under /api/.
 
-export const BUCKET = "package-photos";
 export const STYLES = ["Honeymoon", "Family", "Adventure", "Pilgrimage"];
-export const configured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
-export const supabase = configured
-  ? (await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm")).createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-  : null;
+export class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+export async function api(path, { method = "GET", body, headers = {} } = {}) {
+  const options = { method, headers: { ...headers }, credentials: "same-origin" };
+  if (method !== "GET") options.headers["x-go-routes"] = "1";
+  if (body instanceof Blob) {
+    options.body = body;
+    options.headers["content-type"] = body.type;
+  } else if (body !== undefined) {
+    options.body = JSON.stringify(body);
+    options.headers["content-type"] = "application/json";
+  }
+  let response;
+  try {
+    response = await fetch("/api/" + path, options);
+  } catch {
+    throw new ApiError(0, "You seem to be offline. Check your connection and try again.");
+  }
+  const data = (response.headers.get("content-type") || "").includes("application/json") ? await response.json() : null;
+  if (!response.ok || !data) throw new ApiError(response.status, data?.error || "Something went wrong. Please try again.");
+  return data;
+}
 
 const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = value => String(value ?? "").replace(/[&<>"']/g, c => entities[c]);
 
 export const isSitePhoto = path => path.startsWith("assets/");
-
-// Returns a function that maps a stored photo path to a displayable URL.
-export async function resolvePhotos(paths) {
-  const stored = [...new Set(paths.filter(path => path && !isSitePhoto(path)))];
-  const urls = new Map();
-  if (stored.length && supabase) {
-    const { data } = await supabase.storage.from(BUCKET).createSignedUrls(stored, 60 * 60 * 6);
-    for (const item of data || []) if (item.signedUrl) urls.set(item.path, item.signedUrl);
-  }
-  return path => (isSitePhoto(path) ? path : urls.get(path) || "");
-}
+export const photoUrl = path => (!path ? "" : isSitePhoto(path) ? path : "/api/photos/" + path);
 
 export function durationLabel(pkg) {
   const days = pkg.itinerary.length;
@@ -33,15 +42,47 @@ export function durationLabel(pkg) {
 export const priceLabel = pkg =>
   pkg.price_from ? "From ₹" + pkg.price_from.toLocaleString("en-IN") + " per person" : "";
 
-export function sendSignInLink(email) {
-  return supabase.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: location.origin + location.pathname }
-  });
-}
+export const getMe = async () => (await api("me")).user;
+export const signIn = (email, password) => api("login", { method: "POST", body: { email, password } }).then(d => d.user);
+export const register = (name, email, password) => api("register", { method: "POST", body: { name, email, password } }).then(d => d.user);
+export const signOut = () => api("logout", { method: "POST" });
 
-export async function checkOwner(user) {
-  if (!user) return false;
-  const { data } = await supabase.from("package_owners").select("user_id").eq("user_id", user.id).maybeSingle();
-  return Boolean(data);
+// Sign-in / create-account form shared by both pages. `form` contains name, email, password inputs
+// and a [data-mode] toggle button; calls onSignedIn(user) on success.
+export function wireAccountForm(form, status, onSignedIn) {
+  let mode = "signin";
+  const nameField = form.querySelector("[data-name-field]");
+  const submit = form.querySelector("[type=submit]");
+  const toggle = form.querySelector("[data-mode]");
+  const setMode = next => {
+    mode = next;
+    nameField.hidden = mode === "signin";
+    nameField.querySelector("input").required = mode === "register";
+    form.elements.password.autocomplete = mode === "signin" ? "current-password" : "new-password";
+    form.elements.password.minLength = mode === "register" ? 8 : 0;
+    submit.textContent = mode === "signin" ? "Sign in" : "Create account";
+    toggle.textContent = mode === "signin" ? "New here? Create an account" : "Already have an account? Sign in";
+    status.textContent = "";
+  };
+  toggle.addEventListener("click", () => setMode(mode === "signin" ? "register" : "signin"));
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(form);
+    submit.disabled = true;
+    status.textContent = mode === "signin" ? "Signing in…" : "Creating your account…";
+    try {
+      const user = mode === "signin"
+        ? await signIn(data.get("email").trim(), data.get("password"))
+        : await register(data.get("name").trim(), data.get("email").trim(), data.get("password"));
+      form.reset();
+      status.textContent = "";
+      onSignedIn(user);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  setMode("signin");
+  return { setMode };
 }

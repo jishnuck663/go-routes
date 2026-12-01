@@ -1,4 +1,4 @@
-﻿import { supabase, configured, esc, resolvePhotos, durationLabel, priceLabel, sendSignInLink, checkOwner } from "./lib.js";
+import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm } from "./lib.js";
 import { samplePackages } from "./samples.js";
 
 const $ = selector => document.querySelector(selector);
@@ -17,13 +17,13 @@ const activeDestination = $("#active-destination");
 const clearDestination = $("#clear-destination");
 
 const state = {
+  online: false, // true when the API is reachable; false shows built-in samples without accounts
   packages: [],
-  photo: path => path,
   user: null,
-  isOwner: false,
   favourites: new Set(),
   savedOnly: false,
-  selectedTrip: null
+  selectedTrip: null,
+  pendingAction: null
 };
 
 const findTrip = id => state.packages.find(trip => trip.id === id);
@@ -32,27 +32,19 @@ function placePhoto(place) {
   const key = place.toLowerCase();
   if (siteDestinationPhotos.includes(key)) return "assets/" + key + ".jpg";
   const withPhoto = state.packages.find(trip => trip.destination === place && trip.photos.length);
-  return withPhoto ? state.photo(withPhoto.photos[0]) : "assets/hero.jpg";
+  return withPhoto ? photoUrl(withPhoto.photos[0]) : "assets/hero.jpg";
 }
 
-const coverPhoto = trip => (trip.photos.length && state.photo(trip.photos[0])) || placePhoto(trip.destination);
+const coverPhoto = trip => (trip.photos.length && photoUrl(trip.photos[0])) || placePhoto(trip.destination);
 
 async function loadPackages() {
-  if (!configured) {
+  try {
+    state.packages = (await api("packages")).packages;
+    state.online = true;
+  } catch {
     state.packages = samplePackages;
-    return;
+    state.online = false;
   }
-  const { data, error } = await supabase
-    .from("travel_packages")
-    .select("id,name,destination,region,style,price_from,description,itinerary,photos")
-    .eq("published", true)
-    .order("created_at");
-  if (error) {
-    $("#results").textContent = "Packages couldn’t load. Refresh the page to try again.";
-    return;
-  }
-  state.packages = data;
-  state.photo = await resolvePhotos(data.flatMap(trip => trip.photos));
 }
 
 function renderDestinations() {
@@ -86,7 +78,7 @@ function renderDestinations() {
 }
 
 function favouriteButton(trip) {
-  if (!configured) return "";
+  if (!state.online) return "";
   const saved = state.favourites.has(trip.id);
   return `<button type="button" class="fav" data-fav="${esc(trip.id)}" aria-pressed="${saved}"
     aria-label="${saved ? "Remove from saved" : "Save"}: ${esc(trip.name)}">${saved ? "♥" : "♡"}</button>`;
@@ -129,10 +121,11 @@ function renderTrips() {
 }
 
 function showDetails(trip) {
-  const photos = trip.photos.map(state.photo).filter(Boolean);
+  const photos = trip.photos.map(photoUrl).filter(Boolean);
   const gallery = photos.length > 1
     ? `<div class="gallery">${photos.map(url => `<img src="${esc(url)}" alt="" loading="lazy">`).join("")}</div>`
     : `<img class="detail-cover" src="${esc(coverPhoto(trip))}" alt="">`;
+  const saved = state.favourites.has(trip.id);
   $("#detail-content").innerHTML = `
     ${gallery}
     <p class="eyebrow">${esc(durationLabel(trip).toUpperCase())} · FROM KOCHI</p>
@@ -142,40 +135,40 @@ function showDetails(trip) {
     <ol>${trip.itinerary.map(day => `<li>${esc(day)}</li>`).join("")}</ol>
     <div class="detail-actions">
       <button type="button" class="button" data-plan="${esc(trip.id)}">Plan this trip</button>
-      ${configured ? `<button type="button" class="outline" data-fav="${esc(trip.id)}" aria-pressed="${state.favourites.has(trip.id)}">
-        ${state.favourites.has(trip.id) ? "♥ Saved" : "♡ Save"}</button>` : ""}
+      ${state.online ? `<button type="button" class="outline" data-fav="${esc(trip.id)}" aria-pressed="${saved}">
+        ${saved ? "♥ Saved" : "♡ Save"}</button>` : ""}
     </div>`;
   if (!details.open) details.showModal();
 }
 
 // ---- Accounts --------------------------------------------------------------
 
-const PENDING_KEY = "go-routes-pending-action";
-
 function requireSignIn(action, reason) {
   if (state.user) return true;
-  // localStorage, because the emailed sign-in link may open in a new tab.
-  localStorage.setItem(PENDING_KEY, JSON.stringify({ ...action, at: Date.now() }));
+  state.pendingAction = action;
   openSignIn(reason);
   return false;
 }
 
 function openSignIn(reason = "Sign in to save packages and send enquiries.") {
   if (details.open) details.close();
-  $("#signin-reason").textContent = reason + " We’ll email you a link, so there’s no password to remember.";
-  $("#signin-status").textContent = "";
+  accountForm.setMode("signin");
+  $("#signin-reason").textContent = reason + " New here? Creating an account takes a few seconds.";
   signin.showModal();
 }
 
 function renderAccount() {
   const account = $("#account");
-  if (!configured) return;
+  if (!state.online) {
+    account.innerHTML = "";
+    return;
+  }
   if (!state.user) {
     account.innerHTML = `<button type="button" class="link-button" data-signin>Sign in</button>`;
     return;
   }
   account.innerHTML = `
-    ${state.isOwner ? `<a href="admin.html" class="link-button">Manage packages</a>` : ""}
+    ${state.user.isOwner ? `<a href="admin.html" class="link-button">Manage packages</a>` : ""}
     <button type="button" class="link-button" data-show-saved>Saved (${state.favourites.size})</button>
     <button type="button" class="link-button" data-signout>Sign out</button>`;
 }
@@ -183,41 +176,41 @@ function renderAccount() {
 async function loadFavourites() {
   state.favourites = new Set();
   if (!state.user) return;
-  const { data } = await supabase.from("favourites").select("package_id");
-  state.favourites = new Set((data || []).map(row => row.package_id));
+  try {
+    state.favourites = new Set((await api("favourites")).favourites);
+  } catch { /* favourites are optional; keep browsing working */ }
 }
 
-async function onUserChange(user) {
-  if (user?.id === state.user?.id && state.ready) return;
+async function setUser(user) {
   state.user = user;
-  state.ready = true;
   if (!user) state.savedOnly = false;
   await loadFavourites();
-  state.isOwner = await checkOwner(user);
   renderAccount();
   renderTrips();
-  if (user) resumePendingAction();
 }
 
-function resumePendingAction() {
-  const raw = localStorage.getItem(PENDING_KEY);
-  localStorage.removeItem(PENDING_KEY);
-  if (!raw) return;
-  const action = JSON.parse(raw);
-  if (Date.now() - action.at > 60 * 60 * 1000) return;
-  if (action.type === "favourite") toggleFavourite(action.id, true);
-  if (action.type === "enquire") openEnquiry(findTrip(action.id) || null);
-}
+const accountForm = wireAccountForm($("#signin-form"), $("#signin-status"), async user => {
+  signin.close();
+  await setUser(user);
+  const action = state.pendingAction;
+  state.pendingAction = null;
+  if (action?.type === "favourite") toggleFavourite(action.id, true);
+  if (action?.type === "enquire") openEnquiry(findTrip(action.id) || null);
+});
+
+signin.addEventListener("close", () => {
+  if (!state.user) state.pendingAction = null;
+});
 
 async function toggleFavourite(id, forceSave = false) {
   if (!findTrip(id)) return;
   if (!requireSignIn({ type: "favourite", id }, "Sign in to save packages you like.")) return;
   const saved = state.favourites.has(id);
   if (saved && forceSave) return;
-  const { error } = saved
-    ? await supabase.from("favourites").delete().eq("package_id", id).eq("user_id", state.user.id)
-    : await supabase.from("favourites").insert({ package_id: id });
-  if (error && error.code !== "23505") {
+  try {
+    await api("favourites/" + encodeURIComponent(id), { method: saved ? "DELETE" : "PUT" });
+  } catch (error) {
+    if (error.status === 401) return setUser(null).then(() => requireSignIn({ type: "favourite", id }, "Please sign in again."));
     alert("We couldn’t update your saved packages. Please try again.");
     return;
   }
@@ -230,19 +223,20 @@ async function toggleFavourite(id, forceSave = false) {
 // ---- Enquiries -------------------------------------------------------------
 
 function openEnquiry(trip) {
-  if (configured && !requireSignIn({ type: "enquire", id: trip?.id ?? null }, "Sign in to send an enquiry.")) return;
+  if (state.online && !requireSignIn({ type: "enquire", id: trip?.id ?? null }, "Sign in to send an enquiry.")) return;
   if (details.open) details.close();
   state.selectedTrip = trip;
   briefDestination.value = trip?.destination || destination.value || "Help me decide";
   $("#enquiry-title").textContent = trip ? trip.name : "Plan your trip";
-  $("#enquiry-intro").textContent = configured
+  $("#enquiry-intro").textContent = state.online
     ? `Tell us about your trip and we’ll reply to ${state.user.email} with a quote.`
     : "Download your trip brief to share with your travel agent.";
   for (const field of document.querySelectorAll("[data-online]")) {
-    field.hidden = !configured;
-    field.querySelector("input").disabled = !configured;
+    field.hidden = !state.online;
+    field.querySelector("input").disabled = !state.online;
   }
-  $("#brief-submit").textContent = configured ? "Send enquiry" : "Download trip brief";
+  if (state.online && !$("#brief").elements.name.value) $("#brief").elements.name.value = state.user.name || "";
+  $("#brief-submit").textContent = state.online ? "Send enquiry" : "Download trip brief";
   $("#brief-submit").disabled = false;
   $("#brief-status").textContent = "";
   enquiry.showModal();
@@ -254,22 +248,28 @@ async function sendEnquiry(form) {
   submit.disabled = true;
   $("#brief-status").textContent = "Sending…";
   const trip = state.selectedTrip?.destination === data.get("destination") ? state.selectedTrip : null;
-  const { error } = await supabase.from("enquiries").insert({
-    package_id: trip?.id ?? null,
-    destination: data.get("destination"),
-    name: data.get("name").trim(),
-    phone: data.get("phone").trim() || null,
-    travel_date: data.get("date") || null,
-    travellers: Number(data.get("travellers")),
-    notes: data.get("notes").trim() || null
-  });
-  submit.disabled = false;
-  if (error) {
-    $("#brief-status").textContent = "Your enquiry didn’t send. Check your details and try again.";
+  try {
+    await api("enquiries", {
+      method: "POST",
+      body: {
+        package_id: trip?.id ?? null,
+        destination: data.get("destination"),
+        name: data.get("name").trim(),
+        phone: data.get("phone").trim(),
+        travel_date: data.get("date") || null,
+        travellers: Number(data.get("travellers")),
+        notes: data.get("notes").trim()
+      }
+    });
+  } catch (error) {
+    submit.disabled = false;
+    $("#brief-status").textContent = error.status === 401
+      ? "Your session has ended. Please sign in again."
+      : error.message;
     return;
   }
   form.reset();
-  submit.disabled = true;
+  submit.disabled = true; // re-enabled when the form is opened again, to avoid double sends
   $("#brief-status").textContent = "Thanks! Your enquiry has been sent. We’ll be in touch soon.";
 }
 
@@ -331,7 +331,7 @@ document.addEventListener("click", event => {
   if (button.dataset.plan) openEnquiry(findTrip(button.dataset.plan));
   if (button.dataset.fav) toggleFavourite(button.dataset.fav);
   if (button.hasAttribute("data-signin")) openSignIn();
-  if (button.hasAttribute("data-signout")) supabase.auth.signOut();
+  if (button.hasAttribute("data-signout")) signOut().finally(() => setUser(null));
 });
 
 clearDestination.addEventListener("click", () => {
@@ -350,18 +350,8 @@ $("#finder").addEventListener("submit", event => {
 
 $("#brief").addEventListener("submit", event => {
   event.preventDefault();
-  if (configured) sendEnquiry(event.currentTarget);
+  if (state.online) sendEnquiry(event.currentTarget);
   else downloadBrief(event.currentTarget);
-});
-
-$("#signin-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const email = new FormData(event.currentTarget).get("email").trim();
-  $("#signin-status").textContent = "Sending…";
-  const { error } = await sendSignInLink(email);
-  $("#signin-status").textContent = error
-    ? "We couldn’t send the link. Check the email address and try again."
-    : `Check ${email} for your sign-in link. You can close this tab once you’ve opened it.`;
 });
 
 // ---- Start -----------------------------------------------------------------
@@ -369,10 +359,8 @@ $("#signin-form").addEventListener("submit", async event => {
 await loadPackages();
 renderDestinations();
 renderTrips();
-
-if (configured) {
-  // Supabase recommends not awaiting other Supabase calls inside this callback.
-  supabase.auth.onAuthStateChange((_event, session) => {
-    setTimeout(() => onUserChange(session?.user ?? null), 0);
-  });
+if (state.online) {
+  let user = null;
+  try { user = await getMe(); } catch { /* treat as signed out */ }
+  await setUser(user);
 }

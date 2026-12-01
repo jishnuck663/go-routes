@@ -1,0 +1,366 @@
+// Go Routes API: runs on Cloudflare Workers. Everything outside /api/ is served from static assets.
+// Bindings (see wrangler.jsonc): DB = D1 database, PHOTOS = KV namespace for package photos.
+import { SCHEMA, SEED_PACKAGES } from "./schema.js";
+
+const STYLES = ["Honeymoon", "Family", "Adventure", "Pilgrimage"];
+const REGIONS = ["International", "India"];
+const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const MAX_PHOTO_BYTES = 6 * 1024 * 1024;
+const SESSION_DAYS = 30;
+const PBKDF2_ITERATIONS = 100000; // the most Workers allows
+const MAX_FAILED_LOGINS = 10;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+const json = (data, status = 200, headers = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    try {
+      // Custom header blocks cross-site form posts (CSRF): other sites can't add it without CORS approval.
+      if (request.method !== "GET" && request.headers.get("x-go-routes") !== "1") throw new HttpError(403, "Forbidden");
+      await ensureSchema(env.DB);
+      return await route(request, env, url);
+    } catch (error) {
+      if (error instanceof HttpError) return json({ error: error.message }, error.status);
+      console.error(error);
+      return json({ error: "Something went wrong. Please try again." }, 500);
+    }
+  }
+};
+
+// ---- Schema -------------------------------------------------------------------
+
+let schemaReady = false;
+async function ensureSchema(db) {
+  if (schemaReady) return;
+  await db.batch(SCHEMA.map(sql => db.prepare(sql)));
+  const { count } = await db.prepare("SELECT COUNT(*) AS count FROM packages").first();
+  const seeded = await db.prepare("SELECT value FROM settings WHERE key = 'seeded'").first();
+  if (!count && !seeded) {
+    const now = new Date().toISOString();
+    await db.batch([
+      ...SEED_PACKAGES.map((pkg, index) => db.prepare(
+        `INSERT INTO packages (id, name, destination, region, style, price_from, description, itinerary, photos, published, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, ?)`
+      ).bind(crypto.randomUUID(), pkg.name, pkg.destination, pkg.region, pkg.style, pkg.description,
+        JSON.stringify(pkg.itinerary), JSON.stringify(pkg.photos), new Date(Date.parse(now) + index).toISOString(), now)),
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('seeded', '1')")
+    ]);
+  }
+  schemaReady = true;
+}
+
+// ---- Routing ------------------------------------------------------------------
+
+async function route(request, env, url) {
+  const { method } = request;
+  const parts = url.pathname.slice("/api/".length).split("/").filter(Boolean);
+  const [section, id] = parts;
+  const user = await currentUser(request, env.DB);
+
+  if (section === "me" && method === "GET") return json({ user: publicUser(user) });
+  if (section === "register" && method === "POST") return register(request, env.DB);
+  if (section === "login" && method === "POST") return login(request, env.DB);
+  if (section === "logout" && method === "POST") return logout(request, env.DB);
+
+  if (section === "packages" && method === "GET" && !id) {
+    const { results } = await env.DB.prepare("SELECT * FROM packages WHERE published = 1 ORDER BY created_at").all();
+    return json({ packages: results.map(rowToPackage) });
+  }
+
+  if (section === "photos" && method === "GET" && id) return servePhoto(env, id, user);
+
+  if (section === "favourites") {
+    requireUser(user);
+    if (method === "GET") {
+      const { results } = await env.DB.prepare("SELECT package_id FROM favourites WHERE user_id = ?").bind(user.id).all();
+      return json({ favourites: results.map(row => row.package_id) });
+    }
+    if (method === "PUT" && id) {
+      const pkg = await env.DB.prepare("SELECT id FROM packages WHERE id = ? AND published = 1").bind(id).first();
+      if (!pkg) throw new HttpError(404, "Package not found");
+      await env.DB.prepare("INSERT OR IGNORE INTO favourites (user_id, package_id, created_at) VALUES (?, ?, ?)")
+        .bind(user.id, id, new Date().toISOString()).run();
+      return json({ ok: true });
+    }
+    if (method === "DELETE" && id) {
+      await env.DB.prepare("DELETE FROM favourites WHERE user_id = ? AND package_id = ?").bind(user.id, id).run();
+      return json({ ok: true });
+    }
+  }
+
+  if (section === "enquiries" && method === "POST") return createEnquiry(request, env.DB, user);
+
+  if (section === "admin") {
+    requireOwner(user);
+    const [, resource, resourceId] = parts;
+    if (resource === "packages" && method === "GET") {
+      const { results } = await env.DB.prepare("SELECT * FROM packages ORDER BY updated_at DESC").all();
+      return json({ packages: results.map(rowToPackage) });
+    }
+    if (resource === "packages" && method === "PUT" && resourceId) return savePackage(request, env, resourceId);
+    if (resource === "packages" && method === "DELETE" && resourceId) return deletePackage(env, resourceId);
+    if (resource === "photos" && method === "POST") return uploadPhoto(request, env);
+    if (resource === "enquiries" && method === "GET") {
+      const { results } = await env.DB.prepare(
+        `SELECT e.*, p.name AS package_name FROM enquiries e LEFT JOIN packages p ON p.id = e.package_id
+         ORDER BY e.created_at DESC`).all();
+      return json({ enquiries: results });
+    }
+    if (resource === "enquiries" && method === "PATCH" && resourceId) {
+      const { status } = await readJson(request);
+      if (!["new", "replied"].includes(status)) throw new HttpError(400, "Invalid status");
+      await env.DB.prepare("UPDATE enquiries SET status = ? WHERE id = ?").bind(status, resourceId).run();
+      return json({ ok: true });
+    }
+  }
+
+  throw new HttpError(404, "Not found");
+}
+
+// ---- Helpers ------------------------------------------------------------------
+
+async function readJson(request) {
+  try { return await request.json(); } catch { throw new HttpError(400, "Invalid request"); }
+}
+
+const text = (value, max, label, { required = false } = {}) => {
+  const result = typeof value === "string" ? value.trim() : "";
+  if (required && !result) throw new HttpError(400, `${label} is required`);
+  if (result.length > max) throw new HttpError(400, `${label} is too long`);
+  return result;
+};
+
+function rowToPackage(row) {
+  return {
+    id: row.id, name: row.name, destination: row.destination, region: row.region, style: row.style,
+    price_from: row.price_from, description: row.description,
+    itinerary: JSON.parse(row.itinerary), photos: JSON.parse(row.photos),
+    published: Boolean(row.published), created_at: row.created_at, updated_at: row.updated_at
+  };
+}
+
+function requireUser(user) {
+  if (!user) throw new HttpError(401, "Please sign in first");
+}
+
+function requireOwner(user) {
+  requireUser(user);
+  if (!user.is_owner) throw new HttpError(403, "Only the owner can do this");
+}
+
+const publicUser = user => user && { id: user.id, email: user.email, name: user.name, isOwner: Boolean(user.is_owner) };
+
+// ---- Accounts -----------------------------------------------------------------
+
+const toHex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, "0")).join("");
+const fromHex = hex => new Uint8Array(hex.match(/../g).map(h => parseInt(h, 16)));
+
+async function hashPassword(password, saltHex) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: fromHex(saltHex), iterations: PBKDF2_ITERATIONS }, key, 256);
+  return toHex(bits);
+}
+
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+const sha256 = async value => toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+
+function sessionCookie(request, token, maxAge) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `gr_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+async function startSession(request, db, user) {
+  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
+  const expires = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
+  await db.batch([
+    db.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(new Date().toISOString()),
+    db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)").bind(await sha256(token), user.id, expires)
+  ]);
+  return json({ user: publicUser(user) }, 200, { "set-cookie": sessionCookie(request, token, SESSION_DAYS * 86400) });
+}
+
+function sessionToken(request) {
+  const match = (request.headers.get("cookie") || "").match(/(?:^|;\s*)gr_session=([0-9a-f]{64})/);
+  return match?.[1];
+}
+
+async function currentUser(request, db) {
+  const token = sessionToken(request);
+  if (!token) return null;
+  return db.prepare(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`
+  ).bind(await sha256(token), new Date().toISOString()).first();
+}
+
+function readCredentials(body) {
+  const email = text(body.email, 254, "Email", { required: true }).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Enter a valid email address");
+  const password = typeof body.password === "string" ? body.password : "";
+  return { email, password };
+}
+
+async function register(request, db) {
+  const body = await readJson(request);
+  const { email, password } = readCredentials(body);
+  const name = text(body.name, 120, "Name", { required: true });
+  if (password.length < 8) throw new HttpError(400, "Use a password of at least 8 characters");
+  if (password.length > 200) throw new HttpError(400, "Password is too long");
+  if (await db.prepare("SELECT id FROM users WHERE email = ?").bind(email).first()) {
+    throw new HttpError(409, "An account with this email already exists. Sign in instead.");
+  }
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+  const user = { id: crypto.randomUUID(), email, name, is_owner: 0 };
+  await db.prepare("INSERT INTO users (id, email, name, password_hash, salt, is_owner, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)")
+    .bind(user.id, email, name, await hashPassword(password, salt), salt, new Date().toISOString()).run();
+  return startSession(request, db, user);
+}
+
+async function login(request, db) {
+  const { email, password } = readCredentials(await readJson(request));
+  const now = Date.now();
+  const attempts = await db.prepare("SELECT failures, window_start FROM login_attempts WHERE email = ?").bind(email).first();
+  const inWindow = attempts && now - attempts.window_start < LOGIN_WINDOW_MS;
+  if (inWindow && attempts.failures >= MAX_FAILED_LOGINS) {
+    throw new HttpError(429, "Too many attempts. Please wait 15 minutes and try again.");
+  }
+  const user = await db.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+  const valid = user && sameText(await hashPassword(password, user.salt), user.password_hash);
+  if (!valid) {
+    await db.prepare(
+      `INSERT INTO login_attempts (email, failures, window_start) VALUES (?, 1, ?)
+       ON CONFLICT (email) DO UPDATE SET failures = CASE WHEN ? - window_start < ? THEN failures + 1 ELSE 1 END,
+         window_start = CASE WHEN ? - window_start < ? THEN window_start ELSE ? END`
+    ).bind(email, now, now, LOGIN_WINDOW_MS, now, LOGIN_WINDOW_MS, now).run();
+    throw new HttpError(401, "Email or password is incorrect");
+  }
+  await db.prepare("DELETE FROM login_attempts WHERE email = ?").bind(email).run();
+  return startSession(request, db, user);
+}
+
+async function logout(request, db) {
+  const token = sessionToken(request);
+  if (token) await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+  return json({ ok: true }, 200, { "set-cookie": sessionCookie(request, "", 0) });
+}
+
+// ---- Packages -----------------------------------------------------------------
+
+async function savePackage(request, env, id) {
+  const body = await readJson(request);
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(400, "Invalid package id");
+  const pkg = {
+    name: text(body.name, 120, "Package name", { required: true }),
+    destination: text(body.destination, 80, "Destination"),
+    region: REGIONS.includes(body.region) ? body.region : "International",
+    style: STYLES.includes(body.style) ? body.style : null,
+    price_from: Number.isInteger(body.price_from) && body.price_from > 0 && body.price_from <= 100000000 ? body.price_from : null,
+    description: text(body.description, 3000, "Description"),
+    itinerary: Array.isArray(body.itinerary) ? body.itinerary.map(day => text(day, 500, "Itinerary day")).filter(Boolean) : [],
+    photos: Array.isArray(body.photos) ? body.photos.filter(p => typeof p === "string") : [],
+    published: body.published === true
+  };
+  if (pkg.itinerary.length > 60) throw new HttpError(400, "Itinerary can have at most 60 days");
+  if (pkg.photos.length > 12) throw new HttpError(400, "A package can have at most 12 photos");
+  if (pkg.photos.some(p => !/^(assets\/[\w.-]+|[0-9a-f-]{36}\.(jpg|png|webp))$/.test(p))) throw new HttpError(400, "Invalid photo");
+  if (pkg.published && (!pkg.destination || !pkg.style || !pkg.description || !pkg.itinerary.length)) {
+    throw new HttpError(400, "To publish, add a destination, travel style, description and itinerary");
+  }
+
+  const existing = await env.DB.prepare("SELECT photos FROM packages WHERE id = ?").bind(id).first();
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO packages (id, name, destination, region, style, price_from, description, itinerary, photos, published, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET name = excluded.name, destination = excluded.destination, region = excluded.region,
+       style = excluded.style, price_from = excluded.price_from, description = excluded.description,
+       itinerary = excluded.itinerary, photos = excluded.photos, published = excluded.published, updated_at = excluded.updated_at`
+  ).bind(id, pkg.name, pkg.destination, pkg.region, pkg.style, pkg.price_from, pkg.description,
+    JSON.stringify(pkg.itinerary), JSON.stringify(pkg.photos), pkg.published ? 1 : 0, now, now).run();
+
+  if (existing) {
+    const removed = JSON.parse(existing.photos).filter(p => !pkg.photos.includes(p));
+    await deletePhotos(env, removed);
+  }
+  const saved = await env.DB.prepare("SELECT * FROM packages WHERE id = ?").bind(id).first();
+  return json({ package: rowToPackage(saved) });
+}
+
+async function deletePackage(env, id) {
+  const existing = await env.DB.prepare("SELECT photos FROM packages WHERE id = ?").bind(id).first();
+  if (!existing) throw new HttpError(404, "Package not found");
+  await env.DB.prepare("DELETE FROM packages WHERE id = ?").bind(id).run();
+  await deletePhotos(env, JSON.parse(existing.photos));
+  return json({ ok: true });
+}
+
+// ---- Photos -------------------------------------------------------------------
+
+async function uploadPhoto(request, env) {
+  const type = (request.headers.get("content-type") || "").split(";")[0];
+  const ext = PHOTO_TYPES[type];
+  if (!ext) throw new HttpError(415, "Photos must be JPEG, PNG or WebP");
+  const bytes = await request.arrayBuffer();
+  if (!bytes.byteLength) throw new HttpError(400, "Empty photo");
+  if (bytes.byteLength > MAX_PHOTO_BYTES) throw new HttpError(413, "Photos must be 6 MB or smaller");
+  const key = `${crypto.randomUUID()}.${ext}`;
+  await env.PHOTOS.put(key, bytes, { metadata: { type } });
+  return json({ path: key });
+}
+
+async function deletePhotos(env, paths) {
+  await Promise.all(paths.filter(p => !p.startsWith("assets/")).map(p => env.PHOTOS.delete(p)));
+}
+
+async function servePhoto(env, key, user) {
+  if (!/^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(key)) throw new HttpError(404, "Not found");
+  // Visitors only see photos attached to a published package; the owner sees drafts' photos too.
+  const published = await env.DB.prepare(
+    "SELECT 1 FROM packages, json_each(packages.photos) WHERE published = 1 AND json_each.value = ? LIMIT 1"
+  ).bind(key).first();
+  if (!published && !user?.is_owner) throw new HttpError(404, "Not found");
+  const { value, metadata } = await env.PHOTOS.getWithMetadata(key, { type: "stream" });
+  if (!value) throw new HttpError(404, "Not found");
+  return new Response(value, {
+    headers: {
+      "content-type": metadata?.type || "image/jpeg",
+      "cache-control": published ? "public, max-age=86400" : "private, no-store",
+      "x-content-type-options": "nosniff"
+    }
+  });
+}
+
+// ---- Enquiries ----------------------------------------------------------------
+
+async function createEnquiry(request, db, user) {
+  requireUser(user);
+  const body = await readJson(request);
+  const travellers = Number(body.travellers);
+  if (!Number.isInteger(travellers) || travellers < 1 || travellers > 99) throw new HttpError(400, "Travellers must be between 1 and 99");
+  const travelDate = typeof body.travel_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.travel_date) ? body.travel_date : null;
+  let packageId = typeof body.package_id === "string" ? body.package_id : null;
+  if (packageId && !(await db.prepare("SELECT id FROM packages WHERE id = ? AND published = 1").bind(packageId).first())) packageId = null;
+  await db.prepare(
+    `INSERT INTO enquiries (id, user_id, email, package_id, destination, name, phone, travel_date, travellers, notes, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`
+  ).bind(crypto.randomUUID(), user.id, user.email, packageId,
+    text(body.destination, 80, "Destination", { required: true }),
+    text(body.name, 120, "Name", { required: true }),
+    text(body.phone, 30, "Phone") || null, travelDate, travellers,
+    text(body.notes, 2000, "Notes") || null, new Date().toISOString()).run();
+  return json({ ok: true }, 201);
+}

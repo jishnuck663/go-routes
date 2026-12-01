@@ -1,4 +1,4 @@
-import { supabase, configured, esc, resolvePhotos, durationLabel, priceLabel, sendSignInLink, checkOwner, isSitePhoto, BUCKET } from "./lib.js";
+import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm } from "./lib.js";
 
 const $ = selector => document.querySelector(selector);
 const MAX_PHOTOS = 12;
@@ -8,8 +8,7 @@ const editor = $("#editor");
 const state = {
   user: null,
   packages: [],
-  photo: path => path,
-  editing: null, // { id, isNew, published, photos: [{ path } | { file, url }], removed: [] }
+  editing: null, // { id, isNew, published, photos: [{ path } | { file, url }] }
   dirty: false,
   busy: false
 };
@@ -27,37 +26,38 @@ function showMessage(title, html) {
 // ---- Access ------------------------------------------------------------------
 
 async function route(user) {
-  if (user?.id === state.user?.id && state.routed) return;
   state.user = user;
-  state.routed = true;
   $("#account").innerHTML = user
     ? `<span class="signed-in-as">${esc(user.email)}</span><button type="button" class="link-button" id="sign-out">Sign out</button>`
     : "";
   if (!user) return show("view-signin");
-  if (!(await checkOwner(user))) {
+  if (!user.isOwner) {
     return showMessage("This account can’t manage packages", `
-      <p>You’re signed in as <strong>${esc(user.email)}</strong>, which isn’t an owner account.</p>
-      <p>To make it one, run this in the Supabase SQL editor, then refresh this page:</p>
-      <pre><code>insert into public.package_owners (user_id)
-values ('${esc(user.id)}');</code></pre>`);
+      <p>You’re signed in as <strong>${esc(user.email)}</strong>, which isn’t an owner account yet.</p>
+      <p>To make it the owner, open the Cloudflare dashboard, go to <strong>Storage &amp; databases → D1</strong>,
+      open the <strong>go-routes</strong> database, choose <strong>Console</strong>, run this, then refresh this page:</p>
+      <pre><code>UPDATE users SET is_owner = 1 WHERE email = '${esc(user.email.replace(/'/g, "''"))}';</code></pre>`);
   }
   show("view-dashboard");
   await Promise.all([loadPackages(), loadEnquiries()]);
 }
 
-$("#signin-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const email = new FormData(event.currentTarget).get("email").trim();
-  $("#signin-status").textContent = "Sending…";
-  const { error } = await sendSignInLink(email);
-  $("#signin-status").textContent = error
-    ? "We couldn’t send the link. Check the email address and try again."
-    : `Check ${email} for your sign-in link.`;
-});
+wireAccountForm($("#signin-form"), $("#signin-status"), route);
 
 document.addEventListener("click", event => {
-  if (event.target.closest("#sign-out")) supabase.auth.signOut();
+  if (event.target.closest("#sign-out")) {
+    if (state.dirty && !confirm("You have unsaved changes. Sign out anyway?")) return;
+    state.dirty = false;
+    signOut().finally(() => location.reload());
+  }
 });
+
+// Called when an API request says the session has ended.
+function sessionEnded() {
+  state.dirty = false;
+  alert("Your session has ended. Please sign in again.");
+  location.reload();
+}
 
 // ---- Tabs --------------------------------------------------------------------
 
@@ -75,13 +75,15 @@ for (const tab of document.querySelectorAll("[role=tab]")) {
 
 async function loadPackages() {
   $("#list-status").textContent = "Loading packages…";
-  const { data, error } = await supabase.from("travel_packages").select("*").order("updated_at", { ascending: false });
-  if (error) {
+  let data;
+  try {
+    data = (await api("admin/packages")).packages;
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
     $("#list-status").textContent = "Packages couldn’t load. Refresh the page to try again.";
     return;
   }
   state.packages = data;
-  state.photo = await resolvePhotos(data.flatMap(pkg => pkg.photos));
   const drafts = data.filter(pkg => !pkg.published).length;
   $("#list-status").textContent = data.length
     ? `${data.length - drafts} published · ${drafts} ${drafts === 1 ? "draft" : "drafts"}`
@@ -89,7 +91,7 @@ async function loadPackages() {
   $("#known-destinations").innerHTML = [...new Set(data.map(pkg => pkg.destination).filter(Boolean))]
     .map(place => `<option value="${esc(place)}">`).join("");
   $("#package-list").innerHTML = data.map(pkg => {
-    const cover = pkg.photos.length ? state.photo(pkg.photos[0]) : "";
+    const cover = photoUrl(pkg.photos[0]);
     const meta = [pkg.destination, durationLabel(pkg), pkg.style, priceLabel(pkg)].filter(Boolean).join(" · ");
     return `
       <article class="admin-row">
@@ -120,8 +122,7 @@ function openEditor(pkg) {
     id: pkg?.id ?? crypto.randomUUID(),
     isNew: !pkg,
     published: pkg?.published ?? false,
-    photos: (pkg?.photos ?? []).map(path => ({ path })),
-    removed: []
+    photos: (pkg?.photos ?? []).map(path => ({ path }))
   };
   if (pkg) {
     for (const field of ["name", "destination", "region", "description"]) editor.elements[field].value = pkg[field];
@@ -144,6 +145,7 @@ function closeEditor() {
   if (state.dirty && !confirm("You have unsaved changes. Leave without saving?")) return;
   for (const photo of state.editing.photos) if (photo.file) URL.revokeObjectURL(photo.url);
   state.editing = null;
+  state.dirty = false;
   editor.hidden = true;
   $("#package-list-view").hidden = false;
 }
@@ -188,7 +190,7 @@ function renderPhotos() {
   const { photos } = state.editing;
   $("#photo-grid").innerHTML = photos.length ? photos.map((photo, index) => `
     <figure class="photo-tile">
-      <img src="${esc(photo.url || state.photo(photo.path))}" alt="Photo ${index + 1}">
+      <img src="${esc(photo.url || photoUrl(photo.path))}" alt="Photo ${index + 1}">
       <figcaption>
         ${index === 0 ? `<span class="status-pill live">Cover</span>` : `<button type="button" class="link-button" data-cover="${index}">Make cover</button>`}
         <button type="button" class="link-button danger" data-remove="${index}" aria-label="Remove photo ${index + 1}">Remove</button>
@@ -208,13 +210,12 @@ $("#photo-input").addEventListener("change", event => {
 });
 
 $("#photo-grid").addEventListener("click", event => {
-  const { photos, removed } = state.editing;
+  const { photos } = state.editing;
   const cover = event.target.closest("[data-cover]");
   const remove = event.target.closest("[data-remove]");
   if (cover) photos.unshift(...photos.splice(Number(cover.dataset.cover), 1));
   if (remove) {
     const [photo] = photos.splice(Number(remove.dataset.remove), 1);
-    if (photo.path) removed.push(photo.path);
     if (photo.file) URL.revokeObjectURL(photo.url);
   }
   if (cover || remove) {
@@ -227,7 +228,7 @@ $("#photo-grid").addEventListener("click", event => {
 async function prepareUpload(file) {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-  if (scale === 1 && file.size < 1_500_000) return { blob: file, type: file.type, ext: file.type.split("/")[1].replace("jpeg", "jpg") };
+  if (scale === 1 && file.size < 1_500_000) return file;
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
@@ -235,8 +236,7 @@ async function prepareUpload(file) {
   context.fillStyle = "#fff";
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
-  return { blob, type: "image/jpeg", ext: "jpg" };
+  return new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
 }
 
 // ---- Save, publish, delete ---------------------------------------------------
@@ -255,7 +255,6 @@ async function save(publish) {
   const editing = state.editing;
   const form = editor.elements;
   const row = {
-    id: editing.id,
     name: form.name.value.trim(),
     destination: form.destination.value.trim(),
     region: form.region.value,
@@ -280,28 +279,19 @@ async function save(publish) {
 
   state.busy = true;
   for (const button of editor.querySelectorAll(".editor-actions button")) button.disabled = true;
-  let uploaded = 0;
   try {
-    const newCount = editing.photos.filter(photo => photo.file).length;
-    for (const photo of editing.photos.filter(photo => photo.file)) {
-      setEditorMessage(`Uploading photo ${uploaded + 1} of ${newCount}…`);
-      const { blob, type, ext } = await prepareUpload(photo.file);
-      const path = `${editing.id}/${crypto.randomUUID()}.${ext}`;
-      const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: type });
-      if (error) throw new Error("A photo couldn’t upload. Photos must be JPEG, PNG or WebP.");
-      uploaded++;
+    const pending = editing.photos.filter(photo => photo.file);
+    for (const [index, photo] of pending.entries()) {
+      setEditorMessage(`Uploading photo ${index + 1} of ${pending.length}…`);
+      const { path } = await api("admin/photos", { method: "POST", body: await prepareUpload(photo.file) });
+      // Photos that did upload stay attached to the form, so trying again won't upload them twice.
       URL.revokeObjectURL(photo.url);
       Object.assign(photo, { path, file: undefined, url: undefined });
     }
 
     setEditorMessage("Saving…");
     row.photos = editing.photos.map(photo => photo.path);
-    const { error } = await supabase.from("travel_packages").upsert(row);
-    if (error) throw new Error("The package couldn’t be saved. Check the details and try again.");
-
-    const unused = editing.removed.filter(path => !isSitePhoto(path));
-    if (unused.length) await supabase.storage.from(BUCKET).remove(unused);
-    editing.removed = [];
+    await api("admin/packages/" + editing.id, { method: "PUT", body: row });
 
     const wasPublished = editing.published;
     Object.assign(editing, { isNew: false, published: publish });
@@ -315,7 +305,7 @@ async function save(publish) {
         : wasPublished ? "Moved to drafts. Customers can no longer see it."
         : "Draft saved. Only you can see it.", "success");
   } catch (error) {
-    // Photos that did upload stay attached to the form, so trying again won't upload them twice.
+    if (error.status === 401) return sessionEnded();
     setEditorMessage(error.message, "error");
   } finally {
     state.busy = false;
@@ -329,11 +319,12 @@ $("#publish").addEventListener("click", () => save(true));
 $("#delete-package").addEventListener("click", async () => {
   const name = editor.elements.name.value || "this package";
   if (!confirm(`Delete “${name}”? This can’t be undone.`)) return;
-  const pkg = state.packages.find(item => item.id === state.editing.id);
-  const { error } = await supabase.from("travel_packages").delete().eq("id", state.editing.id);
-  if (error) return setEditorMessage("The package couldn’t be deleted. Try again.", "error");
-  const stored = [...(pkg?.photos ?? []), ...state.editing.removed].filter(path => !isSitePhoto(path));
-  if (stored.length) await supabase.storage.from(BUCKET).remove(stored);
+  try {
+    await api("admin/packages/" + state.editing.id, { method: "DELETE" });
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    return setEditorMessage("The package couldn’t be deleted. Try again.", "error");
+  }
   state.dirty = false;
   closeEditor();
   await loadPackages();
@@ -343,11 +334,11 @@ $("#delete-package").addEventListener("click", async () => {
 // ---- Enquiries ---------------------------------------------------------------
 
 async function loadEnquiries() {
-  const { data, error } = await supabase
-    .from("enquiries")
-    .select("*, travel_packages(name)")
-    .order("created_at", { ascending: false });
-  if (error) {
+  let data;
+  try {
+    data = (await api("admin/enquiries")).enquiries;
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
     $("#enquiry-status").textContent = "Enquiries couldn’t load. Refresh the page to try again.";
     return;
   }
@@ -366,7 +357,7 @@ async function loadEnquiries() {
         </div>
         <p class="hint">Sent ${when(item.created_at)}</p>
         <dl>
-          <dt>Package</dt><dd>${esc(item.travel_packages?.name || "No specific package")}</dd>
+          <dt>Package</dt><dd>${esc(item.package_name || "No specific package")}</dd>
           <dt>Destination</dt><dd>${esc(item.destination)}</dd>
           <dt>Travel date</dt><dd>${item.travel_date ? esc(new Date(item.travel_date).toLocaleDateString("en-IN", { dateStyle: "medium" })) : "Flexible"}</dd>
           <dt>Travellers</dt><dd>${esc(item.travellers)}</dd>
@@ -384,8 +375,10 @@ $("#enquiry-list").addEventListener("click", async event => {
   const button = event.target.closest("[data-status]");
   if (!button) return;
   button.disabled = true;
-  const { error } = await supabase.from("enquiries").update({ status: button.dataset.next }).eq("id", button.dataset.status);
-  if (error) {
+  try {
+    await api("admin/enquiries/" + button.dataset.status, { method: "PATCH", body: { status: button.dataset.next } });
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
     button.disabled = false;
     $("#enquiry-status").textContent = "That change didn’t save. Try again.";
     return;
@@ -395,12 +388,10 @@ $("#enquiry-list").addEventListener("click", async event => {
 
 // ---- Start -------------------------------------------------------------------
 
-if (!configured) {
-  showMessage("Connect Supabase first", `
-    <p>Package management needs a Supabase project. Add your project URL and anon key to <code>config.js</code>,
-    then run <code>supabase/schema.sql</code>. See <code>README.md</code> for the steps.</p>`);
-} else {
-  supabase.auth.onAuthStateChange((_event, session) => {
-    setTimeout(() => route(session?.user ?? null), 0);
-  });
+try {
+  await route(await getMe());
+} catch {
+  showMessage("Can’t reach the server", `
+    <p>The package database isn’t available right now. If you’re running the site locally with a plain file server,
+    use <code>npx wrangler dev</code> instead so the API is available. See <code>README.md</code>.</p>`);
 }

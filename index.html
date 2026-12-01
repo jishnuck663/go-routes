@@ -64,7 +64,7 @@
 </div></section>
 <section class="shell section about" id="about">
 <div><p class="eyebrow">YOUR HOLIDAY, YOUR PACE</p><h2>Make room for the moments you came for.</h2><p>Start with a sample itinerary, then choose how long you want to stay, what you want to see, and who’s coming along.</p><button class="button" data-enquire>Create a trip brief</button></div>
-<div class="faq"><h3>Before you go</h3><details><summary>Can I customise an itinerary?</summary><p>Yes. Add your preferred dates, pace, and places to visit when you create your trip brief.</p></details><details><summary>Can I plan a honeymoon from Kochi?</summary><p>Use the Honeymoon filter to find couple-friendly ideas in Bali and the Maldives.</p></details><details><summary>How do I send an enquiry?</summary><p>Choose “Plan this trip” on any package, sign in with your email, and send us your dates and preferences. We’ll reply with a quote and availability.</p></details></div>
+<div class="faq"><h3>Before you go</h3><details><summary>Can I customise an itinerary?</summary><p>Yes. Add your preferred dates, pace, and places to visit when you create your trip brief.</p></details><details><summary>Can I plan a honeymoon from Kochi?</summary><p>Use the Honeymoon filter to find couple-friendly ideas in Bali and the Maldives.</p></details><details><summary>How do I send an enquiry?</summary><p>Choose “Plan this trip” on any package, sign in or create a free account, and send us your dates and preferences. We’ll reply with a quote and availability.</p></details></div>
 </section>
 </main>
 <footer><div class="shell footer"><a class="brand" href="#" aria-label="Go Routes home"><span class="brand-icon" aria-hidden="true"></span><span class="brand-copy">Go Routes<small>creating routes to Happiness</small></span></a><a href="#destinations">Destinations</a><a href="#packages" data-browse>Packages</a><button class="outline" data-enquire>Plan my trip</button></div></footer>
@@ -83,8 +83,12 @@
 <dialog id="signin" aria-labelledby="signin-title"><form method="dialog"><button class="close" aria-label="Close sign in">×</button></form>
 <p class="eyebrow">GO ROUTES ACCOUNT</p><h2 id="signin-title">Sign in</h2><p id="signin-reason">Sign in to save packages and send enquiries.</p>
 <form id="signin-form" class="stack">
+<label data-name-field hidden>Your name<input name="name" autocomplete="name" maxlength="120"></label>
 <label>Email<input type="email" name="email" autocomplete="email" required></label>
-<button class="button" type="submit">Email me a sign-in link</button><p id="signin-status" role="status"></p>
+<label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+<button class="button" type="submit">Sign in</button>
+<button class="link-button" type="button" data-mode>New here? Create an account</button>
+<p id="signin-status" role="status"></p>
 </form></dialog>
 </body>
 </html>
