@@ -14,7 +14,7 @@ const state = {
 };
 
 function show(view) {
-  for (const id of ["view-message", "view-signin", "view-dashboard"]) $("#" + id).hidden = id !== view;
+  for (const id of ["view-message", "view-setup", "view-signin", "view-dashboard"]) $("#" + id).hidden = id !== view;
 }
 
 function showMessage(title, html) {
@@ -30,19 +30,46 @@ async function route(user) {
   $("#account").innerHTML = user
     ? `<span class="signed-in-as">${esc(user.email)}</span><button type="button" class="link-button" id="sign-out">Sign out</button>`
     : "";
+  // While the site has no owner, offer first-time setup instead of sign-in.
+  if (!user?.isOwner && (await api("setup")).needsOwner) {
+    if (user) $("#setup-form").elements.email.value = user.email;
+    return show("view-setup");
+  }
   if (!user) return show("view-signin");
   if (!user.isOwner) {
-    return showMessage("This account can’t manage packages", `
-      <p>You’re signed in as <strong>${esc(user.email)}</strong>, which isn’t an owner account yet.</p>
-      <p>To make it the owner, open the Cloudflare dashboard, go to <strong>Storage &amp; databases → D1</strong>,
-      open the <strong>go-routes</strong> database, choose <strong>Console</strong>, run this, then refresh this page:</p>
-      <pre><code>UPDATE users SET is_owner = 1 WHERE email = '${esc(user.email.replace(/'/g, "''"))}';</code></pre>`);
+    return showMessage("This account can’t manage the website", `
+      <p>You’re signed in as <strong>${esc(user.email)}</strong>, which is a customer account.</p>
+      <p>To manage the website with it, ask an existing owner to add <strong>${esc(user.email)}</strong>
+      under <strong>Account &amp; team</strong> in this dashboard, then refresh this page.</p>`);
   }
   show("view-dashboard");
-  await Promise.all([loadPackages(), loadEnquiries()]);
+  await Promise.all([loadPackages(), loadEnquiries(), loadContact(), loadTeam()]);
 }
 
 wireAccountForm($("#signin-form"), $("#signin-status"), route);
+
+$("#setup-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const button = form.querySelector("[type=submit]");
+  button.disabled = true;
+  $("#setup-status").textContent = "Creating the owner account…";
+  try {
+    const { user } = await api("setup", {
+      method: "POST",
+      body: { name: data.get("name").trim(), email: data.get("email").trim(), password: data.get("password") }
+    });
+    form.reset();
+    $("#setup-status").textContent = "";
+    await route(user);
+  } catch (error) {
+    $("#setup-status").textContent = error.message;
+    if (error.status === 409) setTimeout(() => location.reload(), 2500);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 document.addEventListener("click", event => {
   if (event.target.closest("#sign-out")) {
@@ -384,6 +411,104 @@ $("#enquiry-list").addEventListener("click", async event => {
     return;
   }
   await loadEnquiries();
+});
+
+// ---- Contact details ---------------------------------------------------------
+
+const contactForm = $("#contact-form");
+
+function setMessage(element, text, kind = "") {
+  element.textContent = text;
+  element.dataset.kind = kind;
+}
+
+async function loadContact() {
+  try {
+    const { contact } = await api("site");
+    for (const [key, value] of Object.entries(contact)) contactForm.elements[key].value = value;
+  } catch {
+    setMessage($("#contact-message"), "Contact details couldn’t load. Refresh the page to try again.", "error");
+  }
+}
+
+contactForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = contactForm.querySelector("[type=submit]");
+  button.disabled = true;
+  setMessage($("#contact-message"), "Saving…");
+  try {
+    await api("admin/site", { method: "PUT", body: Object.fromEntries(new FormData(contactForm)) });
+    setMessage($("#contact-message"), "Saved. The website now shows these details.", "success");
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    setMessage($("#contact-message"), error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// ---- Account & team ----------------------------------------------------------
+
+$("#password-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  try {
+    await api("account/password", { method: "POST", body: { current: data.get("current"), password: data.get("password") } });
+    form.reset();
+    setMessage($("#password-message"), "Password changed. Other devices have been signed out.", "success");
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    setMessage($("#password-message"), error.message, "error");
+  }
+});
+
+async function loadTeam() {
+  let owners;
+  try {
+    owners = (await api("admin/team")).owners;
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    setMessage($("#team-message"), "Owners couldn’t load. Refresh the page to try again.", "error");
+    return;
+  }
+  $("#team-list").innerHTML = owners.map(owner => `
+    <li>
+      <span><strong>${esc(owner.name)}</strong><br><span class="hint">${esc(owner.email)}</span></span>
+      ${owner.id === state.user.id
+        ? `<span class="status-pill live">You</span>`
+        : `<button type="button" class="link-button danger" data-remove-owner="${esc(owner.id)}" data-email="${esc(owner.email)}">Remove</button>`}
+    </li>`).join("");
+}
+
+$("#team-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const email = new FormData(form).get("email").trim();
+  try {
+    await api("admin/team", { method: "POST", body: { email } });
+    form.reset();
+    setMessage($("#team-message"), `${email} is now an owner.`, "success");
+    await loadTeam();
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    setMessage($("#team-message"), error.message, "error");
+  }
+});
+
+$("#team-list").addEventListener("click", async event => {
+  const button = event.target.closest("[data-remove-owner]");
+  if (!button) return;
+  const email = button.dataset.email;
+  if (!confirm(`Remove ${email} as an owner? Their account stays, but they can no longer manage the website.`)) return;
+  try {
+    await api("admin/team/" + button.dataset.removeOwner, { method: "DELETE" });
+    setMessage($("#team-message"), `${email} is no longer an owner.`, "success");
+    await loadTeam();
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    setMessage($("#team-message"), error.message, "error");
+  }
 });
 
 // ---- Start -------------------------------------------------------------------

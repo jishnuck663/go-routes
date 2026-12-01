@@ -354,12 +354,39 @@ $("#brief").addEventListener("submit", event => {
   else downloadBrief(event.currentTarget);
 });
 
+// ---- Contact details (edited by the owner in the dashboard) ------------------
+
+const digits = number => number.replace(/[^\d+]/g, "");
+
+function renderContact(contact) {
+  const { phone, whatsapp, email, address, hours } = contact;
+  if (!phone && !whatsapp && !email && !address) return;
+  const actions = [
+    phone && `<a class="outline" href="tel:${esc(digits(phone))}">📞 Call ${esc(phone)}</a>`,
+    whatsapp && `<a class="outline" href="https://wa.me/${esc(digits(whatsapp).replace("+", ""))}" target="_blank" rel="noopener">WhatsApp us</a>`,
+    email && `<a class="outline" href="mailto:${esc(email)}">Email us</a>`
+  ].filter(Boolean).join("");
+  $("#contact").innerHTML = `
+    <h3>Talk to us</h3>
+    ${actions ? `<div class="contact-actions">${actions}</div>` : ""}
+    ${address ? `<p>${esc(address).replace(/\n/g, "<br>")}</p>` : ""}
+    ${hours ? `<p>${esc(hours)}</p>` : ""}`;
+  $("#contact").hidden = false;
+  $("#footer-contact").innerHTML = [
+    phone && `<a href="tel:${esc(digits(phone))}">${esc(phone)}</a>`,
+    email && `<a href="mailto:${esc(email)}">${esc(email)}</a>`,
+    address && `<span>${esc(address.replace(/\s*\n\s*/g, ", "))}</span>`
+  ].filter(Boolean).join("");
+  $("#footer-contact").hidden = false;
+}
+
 // ---- Start -----------------------------------------------------------------
 
 await loadPackages();
 renderDestinations();
 renderTrips();
 if (state.online) {
+  api("site").then(({ contact }) => renderContact(contact)).catch(() => { /* contact details are optional */ });
   let user = null;
   try { user = await getMe(); } catch { /* treat as signed out */ }
   await setUser(user);

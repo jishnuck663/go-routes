@@ -10,6 +10,8 @@ const SESSION_DAYS = 30;
 const PBKDF2_ITERATIONS = 100000; // the most Workers allows
 const MAX_FAILED_LOGINS = 10;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+// Business contact details the owner can edit; shown on the public site.
+const CONTACT_FIELDS = { phone: 30, whatsapp: 30, email: 254, address: 300, hours: 120 };
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -66,6 +68,10 @@ async function route(request, env, url) {
   const user = await currentUser(request, env.DB);
 
   if (section === "me" && method === "GET") return json({ user: publicUser(user) });
+  if (section === "site" && method === "GET") return json({ contact: await getContact(env.DB) });
+  if (section === "setup" && method === "GET") return json({ needsOwner: !(await ownerExists(env.DB)) });
+  if (section === "setup" && method === "POST") return setupOwner(request, env.DB);
+  if (section === "account" && id === "password" && method === "POST") return changePassword(request, env.DB, user);
   if (section === "register" && method === "POST") return register(request, env.DB);
   if (section === "login" && method === "POST") return login(request, env.DB);
   if (section === "logout" && method === "POST") return logout(request, env.DB);
@@ -113,6 +119,20 @@ async function route(request, env, url) {
         `SELECT e.*, p.name AS package_name FROM enquiries e LEFT JOIN packages p ON p.id = e.package_id
          ORDER BY e.created_at DESC`).all();
       return json({ enquiries: results });
+    }
+    if (resource === "site" && method === "PUT") return saveContact(request, env.DB);
+    if (resource === "team" && method === "GET") {
+      const { results } = await env.DB.prepare("SELECT id, name, email FROM users WHERE is_owner = 1 ORDER BY created_at").all();
+      return json({ owners: results });
+    }
+    if (resource === "team" && method === "POST") return addOwner(request, env.DB);
+    if (resource === "team" && method === "DELETE" && resourceId) {
+      if (resourceId === user.id) throw new HttpError(400, "You can’t remove yourself. Ask another owner to do it.");
+      await env.DB.batch([
+        env.DB.prepare("UPDATE users SET is_owner = 0 WHERE id = ?").bind(resourceId),
+        env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(resourceId)
+      ]);
+      return json({ ok: true });
     }
     if (resource === "enquiries" && method === "PATCH" && resourceId) {
       const { status } = await readJson(request);
@@ -214,20 +234,98 @@ function readCredentials(body) {
   return { email, password };
 }
 
-async function register(request, db) {
-  const body = await readJson(request);
-  const { email, password } = readCredentials(body);
-  const name = text(body.name, 120, "Name", { required: true });
+function checkNewPassword(password) {
   if (password.length < 8) throw new HttpError(400, "Use a password of at least 8 characters");
   if (password.length > 200) throw new HttpError(400, "Password is too long");
+}
+
+async function createUser(db, { name, email, password, isOwner }) {
   if (await db.prepare("SELECT id FROM users WHERE email = ?").bind(email).first()) {
     throw new HttpError(409, "An account with this email already exists. Sign in instead.");
   }
   const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
-  const user = { id: crypto.randomUUID(), email, name, is_owner: 0 };
-  await db.prepare("INSERT INTO users (id, email, name, password_hash, salt, is_owner, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)")
-    .bind(user.id, email, name, await hashPassword(password, salt), salt, new Date().toISOString()).run();
+  const user = { id: crypto.randomUUID(), email, name, is_owner: isOwner ? 1 : 0 };
+  await db.prepare("INSERT INTO users (id, email, name, password_hash, salt, is_owner, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(user.id, email, name, await hashPassword(password, salt), salt, user.is_owner, new Date().toISOString()).run();
+  return user;
+}
+
+async function register(request, db) {
+  const body = await readJson(request);
+  const { email, password } = readCredentials(body);
+  const name = text(body.name, 120, "Name", { required: true });
+  checkNewPassword(password);
+  return startSession(request, db, await createUser(db, { name, email, password, isOwner: false }));
+}
+
+const ownerExists = async db => Boolean(await db.prepare("SELECT 1 FROM users WHERE is_owner = 1 LIMIT 1").first());
+
+// First-time setup: only works while the site has no owner. Creates the owner account, or upgrades an
+// existing account when its password is correct.
+async function setupOwner(request, db) {
+  if (await ownerExists(db)) throw new HttpError(409, "This site already has an owner. Sign in instead.");
+  const body = await readJson(request);
+  const { email, password } = readCredentials(body);
+  const existing = await db.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+  let user;
+  if (existing) {
+    if (!sameText(await hashPassword(password, existing.salt), existing.password_hash)) {
+      throw new HttpError(401, "This email already has an account. Enter its password to make it the owner.");
+    }
+    await db.prepare("UPDATE users SET is_owner = 1 WHERE id = ?").bind(existing.id).run();
+    user = { ...existing, is_owner: 1 };
+  } else {
+    checkNewPassword(password);
+    user = await createUser(db, { name: text(body.name, 120, "Name", { required: true }), email, password, isOwner: true });
+  }
   return startSession(request, db, user);
+}
+
+async function changePassword(request, db, user) {
+  requireUser(user);
+  const body = await readJson(request);
+  const current = typeof body.current === "string" ? body.current : "";
+  const next = typeof body.password === "string" ? body.password : "";
+  if (!sameText(await hashPassword(current, user.salt), user.password_hash)) throw new HttpError(400, "Your current password is incorrect");
+  checkNewPassword(next);
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+  // Sign out every other device; keep this session.
+  await db.batch([
+    db.prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?").bind(await hashPassword(next, salt), salt, user.id),
+    db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(user.id, await sha256(sessionToken(request)))
+  ]);
+  return json({ ok: true });
+}
+
+async function addOwner(request, db) {
+  const email = text((await readJson(request)).email, 254, "Email", { required: true }).toLowerCase();
+  const target = await db.prepare("SELECT id, is_owner FROM users WHERE email = ?").bind(email).first();
+  if (!target) throw new HttpError(404, "No account uses this email yet. Ask them to create an account on the website first.");
+  if (target.is_owner) throw new HttpError(409, "This account is already an owner");
+  await db.prepare("UPDATE users SET is_owner = 1 WHERE id = ?").bind(target.id).run();
+  return json({ ok: true });
+}
+
+// ---- Contact details ------------------------------------------------------------
+
+async function getContact(db) {
+  const row = await db.prepare("SELECT value FROM settings WHERE key = 'contact'").first();
+  const saved = row ? JSON.parse(row.value) : {};
+  return Object.fromEntries(Object.keys(CONTACT_FIELDS).map(key => [key, saved[key] || ""]));
+}
+
+async function saveContact(request, db) {
+  const body = await readJson(request);
+  const contact = Object.fromEntries(Object.entries(CONTACT_FIELDS).map(([key, max]) => [key, text(body[key], max, key)]));
+  if (contact.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email)) throw new HttpError(400, "Enter a valid email address");
+  for (const key of ["phone", "whatsapp"]) {
+    if (contact[key] && !/^[+\d][\d\s()-]{5,}$/.test(contact[key])) {
+      throw new HttpError(400, "Enter a valid " + (key === "phone" ? "phone" : "WhatsApp") + " number");
+    }
+  }
+  await db.prepare("INSERT INTO settings (key, value) VALUES ('contact', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+    .bind(JSON.stringify(contact)).run();
+  return json({ contact });
 }
 
 async function login(request, db) {

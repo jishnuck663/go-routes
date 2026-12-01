@@ -24,6 +24,20 @@
 <div id="message-body"></div>
 </section>
 
+<section id="view-setup" class="panel narrow" hidden>
+<p class="eyebrow">FIRST-TIME SETUP</p>
+<h1>Set up the owner account</h1>
+<p>This website doesn’t have an owner yet. The account you create here will manage packages, photos, contact details and enquiries.
+Once it’s set up, this page only shows sign-in.</p>
+<form id="setup-form" class="stack">
+<label>Your name<input name="name" autocomplete="name" maxlength="120" required></label>
+<label>Email<input type="email" name="email" autocomplete="email" required></label>
+<label>Password <small class="hint">At least 8 characters</small><input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+<button class="button" type="submit">Create owner account</button>
+<p id="setup-status" role="status"></p>
+</form>
+</section>
+
 <section id="view-signin" class="panel narrow" hidden>
 <p class="eyebrow">OWNER ACCESS</p>
 <h1>Sign in to manage packages</h1>
@@ -41,6 +55,8 @@
 <div class="tabs" role="tablist" aria-label="Dashboard">
 <button type="button" role="tab" id="tab-packages" aria-selected="true" aria-controls="panel-packages">Packages</button>
 <button type="button" role="tab" id="tab-enquiries" aria-selected="false" aria-controls="panel-enquiries">Enquiries <span id="new-count" class="badge" hidden></span></button>
+<button type="button" role="tab" id="tab-contact" aria-selected="false" aria-controls="panel-contact">Contact details</button>
+<button type="button" role="tab" id="tab-account" aria-selected="false" aria-controls="panel-account">Account &amp; team</button>
 </div>
 
 <div id="panel-packages" role="tabpanel" aria-labelledby="tab-packages">
@@ -85,6 +101,45 @@
 <div class="section-head"><h1>Enquiries</h1></div>
 <p id="enquiry-status" role="status"></p>
 <div id="enquiry-list" class="admin-list"></div>
+</div>
+
+<div id="panel-contact" role="tabpanel" aria-labelledby="tab-contact" hidden>
+<div class="section-head"><h1>Contact details</h1></div>
+<form id="contact-form" class="panel" novalidate>
+<p class="hint">Shown on the website so customers can reach you. Leave a field empty to hide it.</p>
+<div class="grid-2">
+<label>Phone<input name="phone" type="tel" maxlength="30" placeholder="+91 98470 12345"></label>
+<label>WhatsApp number<input name="whatsapp" type="tel" maxlength="30" placeholder="+91 98470 12345"></label>
+<label>Email<input name="email" type="email" maxlength="254" placeholder="hello@goroutes.in"></label>
+<label>Office hours<input name="hours" maxlength="120" placeholder="Mon–Sat, 9:30 am – 6:30 pm"></label>
+</div>
+<label>Office address<textarea name="address" rows="3" maxlength="300"></textarea></label>
+<p id="contact-message" class="editor-message" role="status"></p>
+<div class="editor-actions"><button type="submit" class="button">Save contact details</button></div>
+</form>
+</div>
+
+<div id="panel-account" role="tabpanel" aria-labelledby="tab-account" hidden>
+<div class="section-head"><h1>Account &amp; team</h1></div>
+<div class="account-grid">
+<form id="password-form" class="panel">
+<h2>Change your password</h2>
+<label>Current password<input type="password" name="current" autocomplete="current-password" required></label>
+<label>New password <small class="hint">At least 8 characters</small><input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+<p id="password-message" class="editor-message" role="status"></p>
+<div class="editor-actions"><button type="submit" class="button">Change password</button></div>
+</form>
+<section class="panel" aria-labelledby="team-title">
+<h2 id="team-title">Owners</h2>
+<p class="hint">Owners can manage packages, contact details and enquiries. To add someone, they first create an account on the website with “Sign in → Create an account”, then you add their email here.</p>
+<ul id="team-list" class="team-list"></ul>
+<form id="team-form" class="team-form">
+<label>Email of the account to add<input type="email" name="email" required></label>
+<button type="submit" class="outline">Add owner</button>
+</form>
+<p id="team-message" class="editor-message" role="status"></p>
+</section>
+</div>
 </div>
 </section>
 </main>

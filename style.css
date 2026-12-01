@@ -124,3 +124,22 @@
   .header-actions{gap:10px;flex-wrap:wrap;justify-content:flex-end}
   .account{gap:10px;font-size:.9rem}
 }
+
+/* Account & team, contact details */
+.account-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+.account-grid h2,.panel h2{font:600 1.3rem/1.25 var(--display);letter-spacing:0;margin:0}
+.team-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.team-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.team-form{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+.team-form .outline{color:var(--brand);min-height:46px}
+@media(max-width:700px){.account-grid,.team-form{grid-template-columns:1fr}}
+
+/* Public contact details */
+.contact-card{display:grid;gap:10px;margin-top:26px;padding:20px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.contact-card h3{font-size:1.2rem}
+.contact-card p{margin:0;color:var(--muted)}
+.contact-card a{font-weight:700;color:var(--brand)}
+.contact-actions{display:flex;flex-wrap:wrap;gap:10px}
+.contact-actions .outline{color:var(--brand);min-height:44px}
+.footer-contact{display:flex;flex-wrap:wrap;gap:6px 22px;width:100%;color:#c9dcef;font-size:.92rem}
+.footer-contact a{color:#fff}

@@ -19,15 +19,22 @@ Pushing to `main` on GitHub deploys automatically through Cloudflare Workers Bui
 On the first deploy, Wrangler creates the D1 database and the KV namespace, and the Worker creates its
 tables and loads the sample packages on its first request. No setup in the dashboard is needed for that.
 
-## Make yourself the owner (once)
+## Handing the site over to the business owner
 
-1. Open the site, choose **Sign in → Create an account**, and register with your email.
-2. In the Cloudflare dashboard, open **Storage & databases → D1**, open the **go-routes** database and choose **Console**.
-3. Run, with your email:
-   ```sql
-   UPDATE users SET is_owner = 1 WHERE email = 'you@example.com';
-   ```
-4. Open `/admin` and refresh. A **Manage packages** link also appears in the site header.
+Everything is done on the website itself; nobody needs the Cloudflare dashboard.
+
+1. **First-time setup.** While the site has no owner, `/admin` shows *Set up the owner account*.
+   The first account created there becomes the owner, and the setup form then disappears for good.
+   Do this together with the client, or right after deploying, so nobody else claims it first.
+2. **Owner dashboard** (`/admin`), with four tabs:
+   - **Packages**: add or edit trips, upload photos, save drafts, publish or unpublish.
+   - **Enquiries**: customer enquiries, marked *New* or *Replied*.
+   - **Contact details**: phone, WhatsApp, email, address and office hours, shown on the website
+     (Call / WhatsApp / Email buttons and the footer). Empty fields are hidden.
+   - **Account & team**: change password, and add or remove other owners. A new owner first creates an
+     account on the website (*Sign in → Create an account*), then an existing owner adds their email.
+3. **If you set the site up yourself:** create the owner account, add the client's email under
+   *Account & team* once they've registered, and let them remove your account.
 
 ## How packages work
 
