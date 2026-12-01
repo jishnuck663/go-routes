@@ -43,9 +43,29 @@ export default {
 
 // ---- Schema -------------------------------------------------------------------
 
-let schemaReady = false;
-async function ensureSchema(db) {
-  if (schemaReady) return;
+// Bump when worker/schema.js changes, so existing databases get the new tables.
+const SCHEMA_VERSION = "2";
+let schemaSetup = null;
+
+// Runs at most once per Worker instance, shared by requests that arrive together. A quick read of the
+// stored version skips the CREATE statements on an already set-up database; those writes used to run on
+// every cold start and could collide when several requests started at once.
+function ensureSchema(db) {
+  schemaSetup ??= setupSchema(db).catch(error => {
+    schemaSetup = null; // let the next request try again
+    throw error;
+  });
+  return schemaSetup;
+}
+
+async function setupSchema(db) {
+  let version = null;
+  try {
+    version = (await db.prepare("SELECT value FROM settings WHERE key = 'schema_version'").first())?.value;
+  } catch {
+    // settings table doesn't exist yet: brand-new database
+  }
+  if (version === SCHEMA_VERSION) return;
   await db.batch(SCHEMA.map(sql => db.prepare(sql)));
   const { count } = await db.prepare("SELECT COUNT(*) AS count FROM packages").first();
   // Load the sample packages once into an empty database. Claiming the 'seeded' flag first means
@@ -59,7 +79,7 @@ async function ensureSchema(db) {
     ).bind(crypto.randomUUID(), pkg.name, pkg.destination, pkg.region, pkg.style, pkg.description,
       JSON.stringify(pkg.itinerary), JSON.stringify(pkg.photos), new Date(Date.parse(now) + index).toISOString(), now)));
   }
-  schemaReady = true;
+  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema_version', ?)").bind(SCHEMA_VERSION).run();
 }
 
 // ---- Routing ------------------------------------------------------------------

@@ -16,16 +16,25 @@ export async function api(path, { method = "GET", body, headers = {} } = {}) {
     options.body = JSON.stringify(body);
     options.headers["content-type"] = "application/json";
   }
-  let response;
-  try {
-    response = await fetch("/api/" + path, options);
-  } catch {
-    throw new ApiError(0, "You seem to be offline. Check your connection and try again.");
+  // Reads (GET) are retried twice on network or server errors, so one brief hiccup doesn't hide
+  // sign-in, chat or packages. Changes (POST/PUT/...) are never retried, so nothing is sent twice.
+  const attempts = method === "GET" ? 3 : 1;
+  for (let attempt = 1; ; attempt++) {
+    let response;
+    try {
+      response = await fetch("/api/" + path, options);
+    } catch {
+      if (attempt < attempts) { await wait(attempt); continue; }
+      throw new ApiError(0, "You seem to be offline. Check your connection and try again.");
+    }
+    if (response.status >= 500 && attempt < attempts) { await wait(attempt); continue; }
+    const data = (response.headers.get("content-type") || "").includes("application/json") ? await response.json() : null;
+    if (!response.ok || !data) throw new ApiError(response.status, data?.error || "Something went wrong. Please try again.");
+    return data;
   }
-  const data = (response.headers.get("content-type") || "").includes("application/json") ? await response.json() : null;
-  if (!response.ok || !data) throw new ApiError(response.status, data?.error || "Something went wrong. Please try again.");
-  return data;
 }
+
+const wait = attempt => new Promise(resolve => setTimeout(resolve, attempt * 400));
 
 const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = value => String(value ?? "").replace(/[&<>"']/g, c => entities[c]);
