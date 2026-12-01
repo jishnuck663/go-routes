@@ -17,6 +17,9 @@ One sign-in for everyone: the **Sign in** link in the website header.
 - The homepage opens with a **photo slider** (`hero.js`): Bali, Maldives, Thailand, Rajasthan and Kashmir.
   The photos slide on their own every 6 seconds (no buttons); they wait while the mouse is over them, and
   each slide's button shows that destination's trips. Slides are in `index.html` (section `hero`).
+  Slider photos are in `assets/slides/` (2400px wide, plus a 1200px copy that phones download instead).
+  They are from Unsplash (free to use under the Unsplash License): Maldives by Mike Swigunski,
+  Thailand by Christopher Chung, Amer Fort by Vishal Chokkala, Srinagar by Lalit Regar.
 - **Owners** use the same Sign in and are taken straight to the dashboard (`/admin`) to manage packages,
   photos, contact details, enquiries and the team. Signing out returns to the website.
 - Customers who open `/admin` are sent back to the website; signed-out visitors are shown the Sign in.
