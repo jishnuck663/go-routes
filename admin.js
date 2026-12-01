@@ -1,4 +1,6 @@
-import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut } from "./lib.js";
+import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireMobileNav } from "./lib.js";
+
+wireMobileNav();
 
 const $ = selector => document.querySelector(selector);
 const MAX_PHOTOS = 12;

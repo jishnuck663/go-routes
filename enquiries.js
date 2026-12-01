@@ -1,10 +1,12 @@
 // Customer "My account" page: saved trips, travel history, enquiries and preferences.
 // Everything is stored on the account (not in this browser), so it's the same on every device.
-import { api, esc, getMe, signOut, photoUrl, durationLabel, customerHeader, wireAccountMenu } from "./lib.js";
+import { api, esc, getMe, signOut, photoUrl, durationLabel, customerHeader, wireAccountMenu, wireMobileNav } from "./lib.js";
 
 const $ = selector => document.querySelector(selector);
 const when = value => new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const day = value => new Date(value).toLocaleDateString("en-IN", { dateStyle: "medium" });
+
+wireMobileNav();
 
 let user = null;
 try { user = await getMe(); } catch { /* treated as signed out */ }

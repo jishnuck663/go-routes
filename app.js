@@ -1,4 +1,4 @@
-import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm, whatsappLink, customerHeader, wireAccountMenu } from "./lib.js";
+import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm, whatsappLink, customerHeader, wireAccountMenu, wireMobileNav } from "./lib.js";
 import { samplePackages } from "./samples.js";
 
 const $ = selector => document.querySelector(selector);
@@ -279,6 +279,7 @@ function renderAccount() {
   });
 }
 wireAccountMenu();
+wireMobileNav();
 
 async function loadFavourites() {
   state.favourites = new Set();

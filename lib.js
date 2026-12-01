@@ -165,3 +165,29 @@ export function wireAccountMenu() {
     if (event.key === "Escape") close(true);
   });
 }
+
+// ---- Phone menu (☰): shows the main links on small screens. Call once per page. ----
+export function wireMobileNav() {
+  const toggle = document.querySelector(".menu-toggle");
+  const nav = document.querySelector("#main-nav");
+  if (!toggle || !nav) return;
+  const setOpen = (open, focusToggle = false) => {
+    nav.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+    if (focusToggle) toggle.focus();
+  };
+  toggle.addEventListener("click", () => setOpen(!nav.classList.contains("open")));
+  // Choosing a link closes the menu; so do Escape and tapping outside.
+  nav.addEventListener("click", event => {
+    if (event.target.closest("a,button")) setOpen(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && nav.classList.contains("open")) setOpen(false, true);
+  });
+  document.addEventListener("click", event => {
+    if (nav.classList.contains("open") && !event.target.closest("#main-nav, .menu-toggle")) setOpen(false);
+  });
+  // Rotating to a wide screen shouldn't leave the panel stuck open.
+  matchMedia("(min-width: 701px)").addEventListener("change", event => { if (event.matches) setOpen(false); });
+}

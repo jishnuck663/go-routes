@@ -13,6 +13,7 @@ One sign-in for everyone: the **Sign in** link in the website header.
 - Signed-in customers see a header with a **call** button (the phone from Contact details), a **♥** with their
   saved count, and an **account menu** (My account, Saved trips, Recently viewed, My enquiries, Preferences,
   Sign out). A red dot on the menu means the team has replied to an enquiry they haven't opened yet.
+- On phones (700px wide or less) Destinations, Packages, About and Plan my trip move into a **☰ menu**.
 - **Owners** use the same Sign in and are taken straight to the dashboard (`/admin`) to manage packages,
   photos, contact details, enquiries and the team. Signing out returns to the website.
 - Customers who open `/admin` are sent back to the website; signed-out visitors are shown the Sign in.
