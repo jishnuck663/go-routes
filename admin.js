@@ -1,4 +1,4 @@
-import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm } from "./lib.js";
+import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut } from "./lib.js";
 
 const $ = selector => document.querySelector(selector);
 const MAX_PHOTOS = 12;
@@ -14,7 +14,7 @@ const state = {
 };
 
 function show(view) {
-  for (const id of ["view-message", "view-setup", "view-signin", "view-dashboard"]) $("#" + id).hidden = id !== view;
+  for (const id of ["view-message", "view-setup", "view-dashboard"]) $("#" + id).hidden = id !== view;
 }
 
 function showMessage(title, html) {
@@ -35,18 +35,12 @@ async function route(user) {
     if (user) $("#setup-form").elements.email.value = user.email;
     return show("view-setup");
   }
-  if (!user) return show("view-signin");
-  if (!user.isOwner) {
-    return showMessage("This account can’t manage the website", `
-      <p>You’re signed in as <strong>${esc(user.email)}</strong>, which is a customer account.</p>
-      <p>To manage the website with it, ask an existing owner to add <strong>${esc(user.email)}</strong>
-      under <strong>Account &amp; team</strong> in this dashboard, then refresh this page.</p>`);
-  }
+  // Everyone signs in on the website; customers are sent back to it.
+  if (!user) return location.replace("index.html?signin=1");
+  if (!user.isOwner) return location.replace("index.html");
   show("view-dashboard");
   await Promise.all([loadPackages(), loadEnquiries(), loadContact(), loadTeam()]);
 }
-
-wireAccountForm($("#signin-form"), $("#signin-status"), route);
 
 $("#setup-form").addEventListener("submit", async event => {
   event.preventDefault();
@@ -75,7 +69,7 @@ document.addEventListener("click", event => {
   if (event.target.closest("#sign-out")) {
     if (state.dirty && !confirm("You have unsaved changes. Sign out anyway?")) return;
     state.dirty = false;
-    signOut().finally(() => location.reload());
+    signOut().finally(() => location.replace("index.html"));
   }
 });
 

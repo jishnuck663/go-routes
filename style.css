@@ -157,3 +157,10 @@
 #view-dashboard{padding-top:20px}
 @media(max-width:900px){.auth-stage{width:calc(100% - 32px)}}
 @media(max-width:580px){.auth-stage{width:calc(100% - 20px);min-height:0;padding:28px 12px}.auth-card{padding:22px}}
+
+/* Customer: My enquiries */
+.my-enquiries{padding-block:30px 80px;min-height:60vh}
+.my-enquiries h1{font:600 clamp(2.2rem,4.5vw,3.4rem)/1.1 var(--display);letter-spacing:-.04em;margin:0}
+.my-enquiries .enquiry{border-left-color:#b9cde0}
+.my-enquiries .enquiry.replied{border-left-color:#2f9e5b}
+#brief-status a{color:var(--brand);font-weight:700}

@@ -103,6 +103,14 @@ async function route(request, env, url) {
   }
 
   if (section === "enquiries" && method === "POST") return createEnquiry(request, env.DB, user);
+  if (section === "enquiries" && method === "GET") {
+    requireUser(user);
+    const { results } = await env.DB.prepare(
+      `SELECT e.id, e.destination, e.travel_date, e.travellers, e.notes, e.status, e.created_at, p.name AS package_name
+       FROM enquiries e LEFT JOIN packages p ON p.id = e.package_id
+       WHERE e.user_id = ? ORDER BY e.created_at DESC`).bind(user.id).all();
+    return json({ enquiries: results });
+  }
 
   if (section === "admin") {
     requireOwner(user);

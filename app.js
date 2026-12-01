@@ -167,10 +167,12 @@ function renderAccount() {
     account.innerHTML = `<button type="button" class="link-button" data-signin>Sign in</button>`;
     return;
   }
-  account.innerHTML = `
-    ${state.user.isOwner ? `<a href="admin.html" class="link-button">Manage packages</a>` : ""}
-    <button type="button" class="link-button" data-show-saved>Saved (${state.favourites.size})</button>
-    <button type="button" class="link-button" data-signout>Sign out</button>`;
+  account.innerHTML = state.user.isOwner
+    ? `<a href="admin.html" class="link-button">Owner dashboard</a>
+       <button type="button" class="link-button" data-signout>Sign out</button>`
+    : `<a href="enquiries.html" class="link-button">My enquiries</a>
+       <button type="button" class="link-button" data-show-saved>Saved (${state.favourites.size})</button>
+       <button type="button" class="link-button" data-signout>Sign out</button>`;
 }
 
 async function loadFavourites() {
@@ -189,11 +191,17 @@ async function setUser(user) {
   renderTrips();
 }
 
+// One sign-in for everyone: owners go to their dashboard, customers stay on the website.
 const accountForm = wireAccountForm($("#signin-form"), $("#signin-status"), async user => {
+  if (user.isOwner) {
+    location.href = "admin.html";
+    return;
+  }
   signin.close();
   await setUser(user);
   const action = state.pendingAction;
   state.pendingAction = null;
+  if (action?.type === "go") location.href = action.url;
   if (action?.type === "favourite") toggleFavourite(action.id, true);
   if (action?.type === "enquire") openEnquiry(findTrip(action.id) || null);
 });
@@ -270,7 +278,8 @@ async function sendEnquiry(form) {
   }
   form.reset();
   submit.disabled = true; // re-enabled when the form is opened again, to avoid double sends
-  $("#brief-status").textContent = "Thanks! Your enquiry has been sent. We’ll be in touch soon.";
+  $("#brief-status").innerHTML = `Thanks! Your enquiry has been sent. We’ll be in touch soon.
+    <a href="enquiries.html">See your enquiries</a>`;
 }
 
 function downloadBrief(form) {
@@ -390,4 +399,17 @@ if (state.online) {
   let user = null;
   try { user = await getMe(); } catch { /* treat as signed out */ }
   await setUser(user);
+
+  // Other pages send signed-out visitors here: ?signin=1 opens sign-in, ?signin=enquiries also returns them afterwards.
+  const params = new URLSearchParams(location.search);
+  const signinFor = params.get("signin");
+  if (signinFor !== null) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    if (user?.isOwner) location.replace("admin.html");
+    else if (user && signinFor === "enquiries") location.replace("enquiries.html");
+    else if (!user) {
+      if (signinFor === "enquiries") state.pendingAction = { type: "go", url: "enquiries.html" };
+      openSignIn(signinFor === "enquiries" ? "Sign in to see your enquiries." : "Sign in to your account.");
+    }
+  }
 }

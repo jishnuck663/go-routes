@@ -2,14 +2,20 @@
 
 Travel website on Cloudflare Workers with an owner dashboard.
 
-- **Customers** browse published packages without an account. Creating a free account (email and password) lets them save favourites and send enquiries.
-- **The owner** signs in at `/admin` to add and edit packages, upload photos, save drafts, publish or unpublish, and read enquiries.
+One sign-in for everyone: the **Sign in** link in the website header.
+
+- **Customers** browse published packages without an account. After signing in (or creating a free account)
+  they stay on the website: they can save favourites, send enquiries, and see their enquiries and replies on
+  **My enquiries** (`/enquiries`).
+- **Owners** use the same Sign in and are taken straight to the dashboard (`/admin`) to manage packages,
+  photos, contact details, enquiries and the team. Signing out returns to the website.
+- Customers who open `/admin` are sent back to the website; signed-out visitors are shown the Sign in.
 
 ## How it's built
 
 | Part | Where |
 | --- | --- |
-| Website pages | `index.html`, `app.js` (public), `admin.html`, `admin.js` (owner), `style.css`, `assets/` |
+| Website pages | `index.html`, `app.js` (public), `enquiries.html`, `enquiries.js` (customer), `admin.html`, `admin.js` (owner), `style.css`, `assets/` |
 | API | `worker/index.js`, served at `/api/*` |
 | Database | Cloudflare **D1** (binding `DB`), tables in `worker/schema.js` |
 | Photos | Cloudflare **KV** (binding `PHOTOS`) |
