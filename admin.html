@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1268ad">
+<title>Manage packages | Go Routes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="admin.js"></script>
+</head>
+<body class="admin">
+<header class="header shell">
+<a class="brand" href="index.html" aria-label="Go Routes website"><span class="brand-icon" aria-hidden="true"></span><span>Go Routes</span></a>
+<div class="header-actions"><div class="account" id="account"></div><a class="outline" href="index.html">View site</a></div>
+</header>
+<main class="shell admin-main">
+
+<section id="view-message" class="panel narrow" hidden>
+<h1 id="message-title">Manage packages</h1>
+<div id="message-body"></div>
+</section>
+
+<section id="view-signin" class="panel narrow" hidden>
+<p class="eyebrow">OWNER ACCESS</p>
+<h1>Sign in to manage packages</h1>
+<p>We’ll email you a sign-in link.</p>
+<form id="signin-form" class="stack">
+<label>Email<input type="email" name="email" autocomplete="email" required></label>
+<button class="button" type="submit">Email me a sign-in link</button>
+<p id="signin-status" role="status"></p>
+</form>
+</section>
+
+<section id="view-dashboard" hidden>
+<div class="tabs" role="tablist" aria-label="Dashboard">
+<button type="button" role="tab" id="tab-packages" aria-selected="true" aria-controls="panel-packages">Packages</button>
+<button type="button" role="tab" id="tab-enquiries" aria-selected="false" aria-controls="panel-enquiries">Enquiries <span id="new-count" class="badge" hidden></span></button>
+</div>
+
+<div id="panel-packages" role="tabpanel" aria-labelledby="tab-packages">
+<div id="package-list-view">
+<div class="section-head"><h1>Packages</h1><button type="button" class="button" id="new-package">+ New package</button></div>
+<p id="list-status" role="status"></p>
+<div id="package-list" class="admin-list"></div>
+</div>
+
+<form id="editor" class="panel" hidden novalidate>
+<button type="button" class="link-button back" id="back-to-list">← All packages</button>
+<div class="editor-head"><h1 id="editor-title">New package</h1><span id="editor-status" class="status-pill"></span></div>
+
+<div class="grid-2">
+<label>Package name<input name="name" maxlength="120" required></label>
+<label>Destination<input name="destination" maxlength="80" list="known-destinations" placeholder="e.g. Bali"></label>
+<label>Region<select name="region"><option>International</option><option>India</option></select></label>
+<label>Travel style<select name="style"><option value="">Choose a style</option><option>Honeymoon</option><option>Family</option><option>Adventure</option><option>Pilgrimage</option></select></label>
+<label>Starting price per person, ₹ (optional)<input name="price_from" type="number" min="1" step="1" inputmode="numeric"></label>
+</div>
+<datalist id="known-destinations"></datalist>
+<label>Short description<textarea name="description" rows="3" maxlength="3000"></textarea></label>
+<label>Itinerary <small class="hint">One line per day. 5 lines = 4 nights / 5 days.</small><textarea name="itinerary" rows="8"></textarea></label>
+<p class="hint" id="duration-hint"></p>
+
+<fieldset class="photos">
+<legend>Photos <small class="hint">The first photo is the cover. Up to 12.</small></legend>
+<div id="photo-grid" class="photo-grid"></div>
+<label class="outline file-button">Add photos<input type="file" id="photo-input" accept="image/jpeg,image/png,image/webp" multiple></label>
+</fieldset>
+
+<p id="editor-message" role="status" class="editor-message"></p>
+<div class="editor-actions">
+<button type="button" class="outline" id="save-draft">Save draft</button>
+<button type="button" class="button" id="publish">Publish</button>
+<button type="button" class="link-button danger" id="delete-package">Delete package</button>
+</div>
+</form>
+</div>
+
+<div id="panel-enquiries" role="tabpanel" aria-labelledby="tab-enquiries" hidden>
+<div class="section-head"><h1>Enquiries</h1></div>
+<p id="enquiry-status" role="status"></p>
+<div id="enquiry-list" class="admin-list"></div>
+</div>
+</section>
+</main>
+</body>
+</html>

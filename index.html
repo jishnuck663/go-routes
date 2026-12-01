@@ -10,13 +10,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
-<script src="app.js" defer></script>
+<script type="module" src="app.js"></script>
 </head>
 <body>
 <header class="header shell">
 <a class="brand" href="#" aria-label="Go Routes home"><span class="brand-icon" aria-hidden="true">✧</span><span>Go Routes</span></a>
 <nav aria-label="Main navigation"><a href="#destinations">Destinations</a><a href="#packages" data-browse>Packages</a><a href="#about">About</a></nav>
-<button class="outline" data-enquire>Plan my trip</button>
+<div class="header-actions"><div class="account" id="account"></div><button class="outline" data-enquire>Plan my trip</button></div>
 </header>
 <main>
 <section class="hero">
@@ -57,26 +57,34 @@
 <section class="packages section" id="packages"><div class="shell">
 <p class="eyebrow">SAMPLE ITINERARIES FROM KOCHI</p>
 <div class="section-head"><h2 id="package-heading" tabindex="-1">Tour packages</h2></div>
-<div class="filters" role="group" aria-label="Filter packages by travel style"><button data-filter="" aria-pressed="true">All trips</button><button data-filter="Honeymoon" aria-pressed="false">Honeymoon</button><button data-filter="Family" aria-pressed="false">Family</button><button data-filter="Adventure" aria-pressed="false">Adventure</button><button data-filter="Pilgrimage" aria-pressed="false">Pilgrimage</button></div>
+<div class="filters" role="group" aria-label="Filter packages by travel style"><button data-filter="" aria-pressed="true">All trips</button><button data-filter="Honeymoon" aria-pressed="false">Honeymoon</button><button data-filter="Family" aria-pressed="false">Family</button><button data-filter="Adventure" aria-pressed="false">Adventure</button><button data-filter="Pilgrimage" aria-pressed="false">Pilgrimage</button><button data-saved aria-pressed="false" hidden>♥ Saved</button></div>
 <div class="active-destination" id="active-destination" hidden><button type="button" class="outline" id="clear-destination"></button></div>
 <p id="results" role="status"></p>
 <div class="package-grid" id="package-grid"></div>
 </div></section>
 <section class="shell section about" id="about">
 <div><p class="eyebrow">YOUR HOLIDAY, YOUR PACE</p><h2>Make room for the moments you came for.</h2><p>Start with a sample itinerary, then choose how long you want to stay, what you want to see, and who’s coming along.</p><button class="button" data-enquire>Create a trip brief</button></div>
-<div class="faq"><h3>Before you go</h3><details><summary>Can I customise an itinerary?</summary><p>Yes. Add your preferred dates, pace, and places to visit when you create your trip brief.</p></details><details><summary>Can I plan a honeymoon from Kochi?</summary><p>Use the Honeymoon filter to find couple-friendly ideas in Bali and the Maldives.</p></details><details><summary>How do I share my trip brief?</summary><p>Download it as a text file and share it with your travel agent for a quote and availability.</p></details></div>
+<div class="faq"><h3>Before you go</h3><details><summary>Can I customise an itinerary?</summary><p>Yes. Add your preferred dates, pace, and places to visit when you create your trip brief.</p></details><details><summary>Can I plan a honeymoon from Kochi?</summary><p>Use the Honeymoon filter to find couple-friendly ideas in Bali and the Maldives.</p></details><details><summary>How do I send an enquiry?</summary><p>Choose “Plan this trip” on any package, sign in with your email, and send us your dates and preferences. We’ll reply with a quote and availability.</p></details></div>
 </section>
 </main>
 <footer><div class="shell footer"><a class="brand" href="#" aria-label="Go Routes home"><span class="brand-icon" aria-hidden="true"></span><span class="brand-copy">Go Routes<small>creating routes to Happiness</small></span></a><a href="#destinations">Destinations</a><a href="#packages" data-browse>Packages</a><button class="outline" data-enquire>Plan my trip</button></div></footer>
 <dialog id="details" aria-labelledby="details-title"><form method="dialog"><button class="close" aria-label="Close itinerary">×</button></form><div id="detail-content"></div></dialog>
-<dialog id="enquiry" aria-labelledby="enquiry-title"><form method="dialog"><button class="close" aria-label="Close trip brief">×</button></form>
-<p class="eyebrow">FROM KOCHI</p><h2 id="enquiry-title">Plan your trip</h2><p>Download your trip brief to share with your travel agent.</p>
+<dialog id="enquiry" aria-labelledby="enquiry-title"><form method="dialog"><button class="close" aria-label="Close enquiry">×</button></form>
+<p class="eyebrow">FROM KOCHI</p><h2 id="enquiry-title">Plan your trip</h2><p id="enquiry-intro">Tell us about your trip and we’ll reply with a quote.</p>
 <form id="brief">
+<label data-online>Your name<input name="name" autocomplete="name" maxlength="120" required></label>
+<label data-online>Phone or WhatsApp (optional)<input name="phone" type="tel" autocomplete="tel" maxlength="30"></label>
 <label>Destination<select name="destination" id="brief-destination" required></select></label>
 <label>Preferred departure date<input type="date" name="date"></label>
 <label>Travellers<input type="number" name="travellers" min="1" max="99" value="2" required></label>
-<label>What would you like to include?<textarea name="notes" rows="3" placeholder="Places to visit, preferred hotels or special occasions"></textarea></label>
-<button class="button" type="submit">Download trip brief</button><p id="brief-status" role="status"></p>
+<label>What would you like to include?<textarea name="notes" rows="3" maxlength="2000" placeholder="Places to visit, preferred hotels or special occasions"></textarea></label>
+<button class="button" type="submit" id="brief-submit">Send enquiry</button><p id="brief-status" role="status"></p>
+</form></dialog>
+<dialog id="signin" aria-labelledby="signin-title"><form method="dialog"><button class="close" aria-label="Close sign in">×</button></form>
+<p class="eyebrow">GO ROUTES ACCOUNT</p><h2 id="signin-title">Sign in</h2><p id="signin-reason">Sign in to save packages and send enquiries.</p>
+<form id="signin-form" class="stack">
+<label>Email<input type="email" name="email" autocomplete="email" required></label>
+<button class="button" type="submit">Email me a sign-in link</button><p id="signin-status" role="status"></p>
 </form></dialog>
 </body>
 </html>
