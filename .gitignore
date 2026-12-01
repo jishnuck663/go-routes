@@ -1,0 +1,14 @@
+# Private settings and secrets (never upload)
+.env
+.env.*
+
+# Editor and system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Dependencies and logs, if tools are added later
+node_modules/
+*.log
