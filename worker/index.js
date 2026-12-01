@@ -25,14 +25,14 @@ const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try {
       // Custom header blocks cross-site form posts (CSRF): other sites can't add it without CORS approval.
       if (request.method !== "GET" && request.headers.get("x-go-routes") !== "1") throw new HttpError(403, "Forbidden");
       await ensureSchema(env.DB);
-      return await route(request, env, url);
+      return await route(request, env, url, ctx);
     } catch (error) {
       if (error instanceof HttpError) return json({ error: error.message }, error.status);
       console.error(error);
@@ -84,14 +84,16 @@ async function setupSchema(db) {
 
 // ---- Routing ------------------------------------------------------------------
 
-async function route(request, env, url) {
+async function route(request, env, url, ctx) {
   const { method } = request;
   const parts = url.pathname.slice("/api/".length).split("/").filter(Boolean);
   const [section, id] = parts;
   const user = await currentUser(request, env.DB);
 
   if (section === "me" && method === "GET") return json({ user: publicUser(user) });
-  if (section === "site" && method === "GET") return json({ contact: await getContact(env.DB), chat: Boolean(env.AI) });
+  if (section === "site" && method === "GET") {
+    return json({ contact: await getContact(env.DB), chat: Boolean(env.AI), mail: mailConfigured(env) });
+  }
   if (section === "chat" && method === "POST") return chat(request, env);
   if (section === "setup" && method === "GET") return json({ needsOwner: !(await ownerExists(env.DB)) });
   if (section === "setup" && method === "POST") return setupOwner(request, env.DB);
@@ -101,7 +103,7 @@ async function route(request, env, url) {
     return json({ set: Boolean(await env.DB.prepare("SELECT 1 FROM recovery_codes WHERE user_id = ?").bind(user.id).first()) });
   }
   if (section === "account" && id === "recovery-code" && method === "POST") return createRecoveryCode(env.DB, user);
-  if (section === "password-help" && method === "POST") return requestPasswordHelp(request, env.DB);
+  if (section === "password-help" && method === "POST") return requestPasswordHelp(request, env);
   if (section === "password-reset" && method === "POST") return resetWithLink(request, env.DB);
   if (section === "recover" && method === "POST") return recoverWithCode(request, env.DB);
   if (section === "register" && method === "POST") return register(request, env.DB);
@@ -134,7 +136,7 @@ async function route(request, env, url) {
     }
   }
 
-  if (section === "enquiries" && method === "POST") return createEnquiry(request, env.DB, user);
+  if (section === "enquiries" && method === "POST") return createEnquiry(request, env, user, ctx);
   if (section === "enquiries" && method === "GET") {
     requireUser(user);
     const { results } = await env.DB.prepare(
@@ -167,6 +169,17 @@ async function route(request, env, url) {
       return json({ ok: true });
     }
     if (resource === "reset-links" && method === "POST") return createResetLink(request, env.DB);
+    if (resource === "test-email" && method === "POST") {
+      const result = await sendMail(env, {
+        to: user.email,
+        subject: "Go Routes test email",
+        heading: "Emails are working",
+        paragraphs: ["This test email was sent from your Go Routes website, so automatic emails are set up correctly.",
+          "Customers will now get password reset links and enquiry confirmations by email, and new enquiries will be emailed to you."]
+      });
+      if (!result.ok) throw new HttpError(502, "The test email couldn’t be sent: " + result.reason);
+      return json({ ok: true, to: user.email });
+    }
     if (resource === "team" && method === "GET") {
       const { results } = await env.DB.prepare("SELECT id, name, email FROM users WHERE is_owner = 1 ORDER BY created_at").all();
       return json({ owners: results });
@@ -490,7 +503,8 @@ async function servePhoto(env, key, user) {
 
 // ---- Enquiries ----------------------------------------------------------------
 
-async function createEnquiry(request, db, user) {
+async function createEnquiry(request, env, user, ctx) {
+  const db = env.DB;
   requireUser(user);
   const body = await readJson(request);
   const travellers = Number(body.travellers);
@@ -498,14 +512,22 @@ async function createEnquiry(request, db, user) {
   const travelDate = typeof body.travel_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.travel_date) ? body.travel_date : null;
   let packageId = typeof body.package_id === "string" ? body.package_id : null;
   if (packageId && !(await db.prepare("SELECT id FROM packages WHERE id = ? AND published = 1").bind(packageId).first())) packageId = null;
+  const enquiry = {
+    destination: text(body.destination, 80, "Destination", { required: true }),
+    name: text(body.name, 120, "Name", { required: true }),
+    phone: text(body.phone, 30, "Phone") || null,
+    notes: text(body.notes, 2000, "Notes") || null,
+    travelDate, travellers, email: user.email
+  };
   await db.prepare(
     `INSERT INTO enquiries (id, user_id, email, package_id, destination, name, phone, travel_date, travellers, notes, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`
-  ).bind(crypto.randomUUID(), user.id, user.email, packageId,
-    text(body.destination, 80, "Destination", { required: true }),
-    text(body.name, 120, "Name", { required: true }),
-    text(body.phone, 30, "Phone") || null, travelDate, travellers,
-    text(body.notes, 2000, "Notes") || null, new Date().toISOString()).run();
+  ).bind(crypto.randomUUID(), user.id, user.email, packageId, enquiry.destination, enquiry.name, enquiry.phone,
+    travelDate, travellers, enquiry.notes, new Date().toISOString()).run();
+  if (mailConfigured(env)) {
+    const pkg = packageId ? await db.prepare("SELECT name FROM packages WHERE id = ?").bind(packageId).first() : null;
+    background(ctx, emailEnquiry(env, { ...enquiry, packageName: pkg?.name || null }, new URL(request.url).origin));
+  }
   return json({ ok: true }, 201);
 }
 
@@ -612,9 +634,9 @@ const RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 
 const normaliseCode = code => String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-async function tooManyAttempts(db, key) {
+async function tooManyAttempts(db, key, max = MAX_FAILED_LOGINS) {
   const attempts = await db.prepare("SELECT failures, window_start FROM login_attempts WHERE email = ?").bind(key).first();
-  return attempts && Date.now() - attempts.window_start < LOGIN_WINDOW_MS && attempts.failures >= MAX_FAILED_LOGINS;
+  return attempts && Date.now() - attempts.window_start < LOGIN_WINDOW_MS && attempts.failures >= max;
 }
 
 async function recordFailure(db, key) {
@@ -636,15 +658,32 @@ async function setPassword(db, userId, password) {
   ]);
 }
 
-async function requestPasswordHelp(request, db) {
+async function requestPasswordHelp(request, env) {
+  const db = env.DB;
   const body = await readJson(request);
   const email = text(body.email, 254, "Email", { required: true }).toLowerCase();
-  const user = await db.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  const user = await db.prepare("SELECT id, name, email FROM users WHERE email = ?").bind(email).first();
   // Same answer whether or not the account exists, so nobody can test which emails have accounts.
-  if (user) {
-    await db.prepare("INSERT OR REPLACE INTO password_help (user_id, requested_at) VALUES (?, ?)")
-      .bind(user.id, new Date().toISOString()).run();
+  if (!user) return json({ ok: true });
+  // Email the link automatically, at most 3 times per 15 minutes per address.
+  const key = "resetmail:" + email;
+  if (mailConfigured(env) && !(await tooManyAttempts(db, key, 3))) {
+    await recordFailure(db, key);
+    const link = await issueResetLink(db, user.id, request.url);
+    const sent = await sendMail(env, {
+      to: user.email,
+      subject: "Reset your Go Routes password",
+      heading: "Reset your password",
+      paragraphs: ["Hi " + user.name + ",", "Someone (hopefully you) asked to reset the password for your Go Routes account. "
+        + "Use the button below to choose a new password. The link works once and expires in " + RESET_LINK_HOURS + " hours.",
+        "If you didn’t ask for this, you can ignore this email. Your password won’t change."],
+      button: { text: "Choose a new password", url: link }
+    });
+    if (sent.ok) return json({ ok: true });
+    console.error("reset email failed", sent.reason);
   }
+  await db.prepare("INSERT OR REPLACE INTO password_help (user_id, requested_at) VALUES (?, ?)")
+    .bind(user.id, new Date().toISOString()).run();
   return json({ ok: true });
 }
 
@@ -663,15 +702,20 @@ async function createResetLink(request, db) {
        (SELECT phone FROM enquiries e WHERE e.user_id = u.id AND e.phone IS NOT NULL ORDER BY e.created_at DESC LIMIT 1) AS phone
      FROM users u WHERE u.email = ?`).bind(email).first();
   if (!user) throw new HttpError(404, "No account uses this email.");
+  const link = await issueResetLink(db, user.id, request.url);
+  return json({ link, name: user.name, email: user.email, phone: user.phone, expiresHours: RESET_LINK_HOURS });
+}
+
+// Creates a one-time reset link (replacing older ones) and clears the user's pending help request.
+async function issueResetLink(db, userId, requestUrl) {
   const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const expires = new Date(Date.now() + RESET_LINK_HOURS * 3600000).toISOString();
   await db.batch([
-    db.prepare("DELETE FROM password_resets WHERE user_id = ? OR expires_at < ?").bind(user.id, new Date().toISOString()),
-    db.prepare("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)").bind(await sha256(token), user.id, expires),
-    db.prepare("DELETE FROM password_help WHERE user_id = ?").bind(user.id)
+    db.prepare("DELETE FROM password_resets WHERE user_id = ? OR expires_at < ?").bind(userId, new Date().toISOString()),
+    db.prepare("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)").bind(await sha256(token), userId, expires),
+    db.prepare("DELETE FROM password_help WHERE user_id = ?").bind(userId)
   ]);
-  const link = new URL("/?reset=" + token, request.url).href;
-  return json({ link, name: user.name, email: user.email, phone: user.phone, expiresHours: RESET_LINK_HOURS });
+  return new URL("/?reset=" + token, requestUrl).href;
 }
 
 async function resetWithLink(request, db) {
@@ -720,4 +764,89 @@ async function recoverWithCode(request, db) {
   await db.prepare("DELETE FROM recovery_codes WHERE user_id = ?").bind(row.id).run();
   await db.prepare("DELETE FROM login_attempts WHERE email = ?").bind(key).run();
   return startSession(request, db, row);
+}
+
+
+// ---- Email (free: sent from the owner's Gmail through a Google Apps Script web app) -------------
+// Setup: email/google-apps-script.gs and README.md. Needs two Worker secrets: MAIL_URL and MAIL_SECRET.
+
+const mailConfigured = env => Boolean(env.MAIL_URL && env.MAIL_SECRET);
+
+function background(ctx, promise) {
+  const safe = promise.catch(error => console.error("background task failed", error));
+  if (ctx?.waitUntil) ctx.waitUntil(safe);
+  return safe;
+}
+
+const htmlEscape = value => String(value ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+function renderEmail({ heading, paragraphs = [], rows = [], button }) {
+  const text = [heading, "", ...paragraphs, ...rows.map(([k, v]) => k + ": " + v),
+    ...(button ? ["", button.text + ": " + button.url] : []), "", "Go Routes · Kochi, Kerala"].join("\n");
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#102b4a">
+  <p style="font-size:20px;font-weight:bold;color:#1268ad;margin:0 0 16px">Go Routes</p>
+  <h1 style="font-size:22px;margin:0 0 14px">${htmlEscape(heading)}</h1>
+  ${paragraphs.map(p => `<p style="font-size:15px;line-height:1.5;margin:0 0 12px">${htmlEscape(p)}</p>`).join("")}
+  ${rows.length ? `<table style="font-size:15px;border-collapse:collapse;margin:6px 0 14px">${rows.map(([k, v]) =>
+    `<tr><td style="padding:4px 14px 4px 0;color:#455d75;vertical-align:top">${htmlEscape(k)}</td><td style="padding:4px 0;white-space:pre-wrap">${htmlEscape(v)}</td></tr>`).join("")}</table>` : ""}
+  ${button ? `<p style="margin:20px 0"><a href="${htmlEscape(button.url)}" style="background:#1268ad;color:#fff;padding:12px 20px;border-radius:7px;text-decoration:none;font-weight:bold">${htmlEscape(button.text)}</a></p>
+  <p style="font-size:13px;color:#455d75">If the button doesn’t work, copy this link: ${htmlEscape(button.url)}</p>` : ""}
+  <p style="font-size:13px;color:#455d75;margin-top:24px">Go Routes · Kochi, Kerala</p></div>`;
+  return { text, html };
+}
+
+async function sendMail(env, { to, subject, replyTo, ...content }) {
+  if (!mailConfigured(env)) return { ok: false, reason: "email isn’t set up yet" };
+  const { text, html } = renderEmail(content);
+  try {
+    const response = await fetch(env.MAIL_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ secret: env.MAIL_SECRET, to, subject, text, html, replyTo: replyTo || "", fromName: "Go Routes" }),
+      redirect: "follow"
+    });
+    const data = await response.json().catch(() => null);
+    return data?.ok ? { ok: true } : { ok: false, reason: data?.error || "the email script replied with HTTP " + response.status };
+  } catch (error) {
+    return { ok: false, reason: "couldn’t reach the email script (" + (error?.message || error) + ")" };
+  }
+}
+
+async function emailEnquiry(env, enquiry, origin) {
+  const contact = await getContact(env.DB);
+  let teamTo = contact.email;
+  if (!teamTo) {
+    const { results } = await env.DB.prepare("SELECT email FROM users WHERE is_owner = 1").all();
+    teamTo = results.map(r => r.email).join(",");
+  }
+  const rows = [
+    ["Name", enquiry.name], ["Email", enquiry.email], ["Phone", enquiry.phone || "Not given"],
+    ["Package", enquiry.packageName || "No specific package"], ["Destination", enquiry.destination],
+    ["Travel date", enquiry.travelDate || "Flexible"], ["Travellers", String(enquiry.travellers)],
+    ...(enquiry.notes ? [["Notes", enquiry.notes]] : [])
+  ];
+  const jobs = [];
+  if (teamTo) {
+    jobs.push(sendMail(env, {
+      to: teamTo, replyTo: enquiry.email,
+      subject: "New enquiry: " + (enquiry.packageName || enquiry.destination) + " (" + enquiry.name + ")",
+      heading: "New enquiry from " + enquiry.name,
+      paragraphs: ["Reply to this email to answer the customer directly."],
+      rows,
+      button: { text: "Open the dashboard", url: origin + "/admin.html" }
+    }));
+  }
+  jobs.push(sendMail(env, {
+    to: enquiry.email, replyTo: contact.email || "",
+    subject: "We received your Go Routes enquiry",
+    heading: "Thanks, " + enquiry.name + "!",
+    paragraphs: ["We’ve received your enquiry and will reply with a quote soon."
+      + (contact.whatsapp ? " For a faster answer, message us on WhatsApp: " + contact.whatsapp + "." : ""),
+      "Here’s what you sent:"],
+    rows: rows.filter(([k]) => k !== "Email"),
+    button: { text: "See your enquiries", url: origin + "/enquiries.html" }
+  }));
+  const results = await Promise.all(jobs);
+  for (const r of results) if (!r.ok) console.error("enquiry email failed", r.reason);
 }

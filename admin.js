@@ -39,7 +39,7 @@ async function route(user) {
   if (!user) return location.replace("index.html?signin=1");
   if (!user.isOwner) return location.replace("index.html");
   show("view-dashboard");
-  await Promise.all([loadPackages(), loadEnquiries(), loadContact(), loadTeam(), loadPasswordHelp(), loadRecoveryStatus()]);
+  await Promise.all([loadPackages(), loadEnquiries(), loadContact(), loadTeam(), loadPasswordHelp(), loadRecoveryStatus(), loadMailStatus()]);
 }
 
 $("#setup-form").addEventListener("submit", async event => {
@@ -596,6 +596,33 @@ $("#reset-link-form").addEventListener("submit", async event => {
   const form = event.currentTarget;
   await createResetLink(form.elements.email.value.trim());
   form.reset();
+});
+
+// ---- Automatic emails --------------------------------------------------------
+
+async function loadMailStatus() {
+  try {
+    const { mail } = await api("site");
+    $("#mail-status").textContent = mail
+      ? "✅ Set up. Reset links, enquiry alerts and confirmations are sent automatically."
+      : "⚠️ Not set up yet. Reset links are sent by you from “Forgot-password requests”. Your developer can set this up (README → Automatic emails).";
+    $("#mail-test").hidden = !mail;
+  } catch { /* shown as not loaded */ }
+}
+
+$("#mail-test").addEventListener("click", async () => {
+  const button = $("#mail-test");
+  button.disabled = true;
+  setMessage($("#mail-message"), "Sending…");
+  try {
+    const { to } = await api("admin/test-email", { method: "POST" });
+    setMessage($("#mail-message"), `Sent to ${to}. Check the inbox (and spam folder).`, "success");
+  } catch (error) {
+    if (error.status === 401) return sessionEnded();
+    setMessage($("#mail-message"), error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
 });
 
 // ---- Recovery code -----------------------------------------------------------

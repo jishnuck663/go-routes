@@ -189,7 +189,9 @@ $("#forgot-form").addEventListener("submit", async event => {
   $("#forgot-status").textContent = "Sending…";
   try {
     await api("password-help", { method: "POST", body: { email } });
-    $("#forgot-status").textContent = `Thanks. If ${email} has an account, the Go Routes team will send you a reset link.`;
+    $("#forgot-status").textContent = state.mail
+      ? `If ${email} has an account, we’ve emailed it a reset link. Check your inbox (and spam folder). It can take a minute.`
+      : `Thanks. If ${email} has an account, the Go Routes team will send you a reset link.`;
     if (state.contact.whatsapp) {
       $("#forgot-whatsapp").href = whatsappLink(state.contact.whatsapp,
         `Hi Go Routes! I forgot my password for ${email}. Could you send me a reset link?`);
@@ -491,7 +493,10 @@ await loadPackages();
 renderDestinations();
 renderTrips();
 if (state.online) {
-  api("site").then(({ contact }) => renderContact(contact)).catch(() => { /* contact details are optional */ });
+  api("site").then(({ contact, mail }) => {
+    state.mail = Boolean(mail);
+    renderContact(contact);
+  }).catch(() => { /* contact details are optional */ });
   let user = null;
   try { user = await getMe(); } catch { /* treat as signed out */ }
   await setUser(user);

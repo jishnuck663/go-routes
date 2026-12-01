@@ -53,6 +53,23 @@ Everything is done on the website itself; nobody needs the Cloudflare dashboard.
   and **WhatsApp us about this trip** in each trip's details.
 - AI answers can be wrong; the chat says so, and quotes always come from the team.
 
+## Automatic emails (free, from your Gmail)
+
+When set up, the website emails **password reset links** to customers and owners automatically, sends every
+**new enquiry** to the business email (Contact details, or the owners if empty), and sends customers an
+**enquiry confirmation**. Emails go out from the business Gmail through a Google Apps Script (about 100/day).
+Without it, everything still works: reset links are sent by the owner from *Account & team*.
+
+Setup (once):
+1. Signed in to the business Gmail, open https://script.google.com → **New project**.
+2. Replace the editor contents with `email/google-apps-script.gs`. Set `SECRET` to the `MAIL_SECRET`
+   value from your local `.env` file (keep it private).
+3. **Deploy → New deployment** → type **Web app** → *Execute as*: **Me** → *Who has access*: **Anyone** → **Deploy**,
+   and allow the permissions. Copy the **Web app URL** (ends in `/exec`).
+4. Cloudflare dashboard → **Workers & Pages → go-routes → Settings → Variables and Secrets** → add two
+   **Secrets**: `MAIL_URL` = the Web app URL, `MAIL_SECRET` = the same secret. Secrets survive future deploys.
+5. In the owner dashboard → **Account & team → Automatic emails → Send me a test email**.
+
 ## How packages work
 
 | Field | Notes |

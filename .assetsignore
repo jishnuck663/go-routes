@@ -9,3 +9,4 @@ node_modules
 wrangler.jsonc
 README.md
 worker
+email
