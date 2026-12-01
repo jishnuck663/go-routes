@@ -104,12 +104,21 @@ export function wireAccountForm(form, status, onSignedIn) {
 const PHONE_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z"/></svg>`;
 const HEART_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 4.3 2.4.7-1.2 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21Z"/></svg>`;
 
+// "+918129932841" → "+91 81299 32841" (Indian mobiles); other numbers are shown as entered.
+export function formatPhone(number) {
+  const value = String(number || "").trim();
+  const digits = value.replace(/[^\d]/g, "");
+  const local = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits.length === 10 ? digits : "";
+  return local && /^[6-9]/.test(local) ? `+91 ${local.slice(0, 5)} ${local.slice(5)}` : value;
+}
+
 export const telLink = number => "tel:" + String(number).replace(/[^\d+]/g, "");
 
 // Returns the header HTML. `onSite` is true on the main website, where Saved filters the package list in place.
 export function customerHeader(user, { saved = 0, phone = "", onSite = true } = {}) {
+  const shown = formatPhone(phone);
   const call = phone
-    ? `<a class="icon-button call-button" href="${esc(telLink(phone))}" title="Call us: ${esc(phone)}" aria-label="Call us on ${esc(phone)}">${PHONE_ICON}<span class="call-number">${esc(phone)}</span></a>`
+    ? `<a class="icon-button call-button" href="${esc(telLink(phone))}" title="Call us: ${esc(shown)}" aria-label="Call us on ${esc(shown)}">${PHONE_ICON}<span class="call-number">${esc(shown)}</span></a>`
     : "";
   if (!user) return `${call}<button type="button" class="link-button" data-signin>Sign in</button>`;
   const unread = user.unreadReplies || 0;

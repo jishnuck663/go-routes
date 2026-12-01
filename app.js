@@ -1,4 +1,4 @@
-import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm, whatsappLink, customerHeader, wireAccountMenu, wireMobileNav } from "./lib.js";
+import { api, esc, photoUrl, durationLabel, priceLabel, getMe, signOut, wireAccountForm, whatsappLink, customerHeader, wireAccountMenu, wireMobileNav, formatPhone } from "./lib.js";
 import { samplePackages } from "./samples.js";
 
 const $ = selector => document.querySelector(selector);
@@ -516,7 +516,7 @@ function renderContact(contact) {
   const { phone, whatsapp, email, address, hours } = contact;
   if (!phone && !whatsapp && !email && !address) return;
   const actions = [
-    phone && `<a class="outline" href="tel:${esc(digits(phone))}">📞 Call ${esc(phone)}</a>`,
+    phone && `<a class="outline" href="tel:${esc(digits(phone))}">📞 Call ${esc(formatPhone(phone))}</a>`,
     whatsapp && `<a class="outline" href="https://wa.me/${esc(digits(whatsapp).replace("+", ""))}" target="_blank" rel="noopener">WhatsApp us</a>`,
     email && `<a class="outline" href="mailto:${esc(email)}">Email us</a>`
   ].filter(Boolean).join("");
@@ -527,7 +527,7 @@ function renderContact(contact) {
     ${hours ? `<p>${esc(hours)}</p>` : ""}`;
   $("#contact").hidden = false;
   $("#footer-contact").innerHTML = [
-    phone && `<a href="tel:${esc(digits(phone))}">${esc(phone)}</a>`,
+    phone && `<a href="tel:${esc(digits(phone))}">${esc(formatPhone(phone))}</a>`,
     email && `<a href="mailto:${esc(email)}">${esc(email)}</a>`,
     address && `<span>${esc(address.replace(/\s*\n\s*/g, ", "))}</span>`
   ].filter(Boolean).join("");

@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 <script type="module" src="chat.js"></script>
+<script type="module" src="hero.js"></script>
 </head>
 <body>
 <header class="header shell">
@@ -20,7 +21,10 @@
 <div class="header-actions"><div class="account" id="account"></div><button class="outline" data-enquire>Plan my trip</button><button type="button" class="menu-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="Open menu"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path class="menu-open-icon" d="M4 7h16M4 12h16M4 17h16"/><path class="menu-close-icon" d="M6 6l12 12M18 6 6 18"/></svg></button></div>
 </header>
 <main>
-<section class="hero">
+<section class="hero" id="hero" aria-roledescription="carousel" aria-label="Featured destinations">
+<div class="hero-track" id="hero-track">
+<div class="hero-slide" role="group" aria-roledescription="slide" aria-label="1 of 5: Bali">
+<img class="hero-photo" src="assets/hero.jpg" alt="" style="object-position:center 54%" fetchpriority="high">
 <div class="hero-copy">
 <div class="eyebrow"><span aria-hidden="true">✦</span> CURATED HOLIDAYS FROM KOCHI</div>
 <h1>Bali, <em>for two.</em></h1>
@@ -28,6 +32,55 @@
 <a class="button" href="#packages" data-browse data-place="Bali" data-style="Honeymoon">See Bali couple packages</a>
 </div>
 <div class="location">◉ &nbsp; NUSA PENIDA, BALI</div>
+</div>
+<div class="hero-slide" role="group" aria-roledescription="slide" aria-label="2 of 5: Maldives" inert>
+<img class="hero-photo" src="assets/maldives.jpg" alt="" style="object-position:center 40%" loading="lazy" decoding="async">
+<div class="hero-copy">
+<div class="eyebrow"><span aria-hidden="true">✦</span> CURATED HOLIDAYS FROM KOCHI</div>
+<h2 class="hero-title">Maldives, <em>made slow.</em></h2>
+<p>Overwater villas, lagoon swims and long evenings by the sea.</p>
+<a class="button" href="#packages" data-browse data-place="Maldives">See Maldives packages</a>
+</div>
+<div class="location">◉ &nbsp; MALDIVES</div>
+</div>
+<div class="hero-slide" role="group" aria-roledescription="slide" aria-label="3 of 5: Thailand" inert>
+<img class="hero-photo" src="assets/thailand.jpg" alt="" style="object-position:center 55%" loading="lazy" decoding="async">
+<div class="hero-copy">
+<div class="eyebrow"><span aria-hidden="true">✦</span> CURATED HOLIDAYS FROM KOCHI</div>
+<h2 class="hero-title">Thailand, <em>island to island.</em></h2>
+<p>Longtail boats, limestone cliffs and beach days for the whole family.</p>
+<a class="button" href="#packages" data-browse data-place="Thailand">See Thailand packages</a>
+</div>
+<div class="location">◉ &nbsp; KRABI, THAILAND</div>
+</div>
+<div class="hero-slide" role="group" aria-roledescription="slide" aria-label="4 of 5: Rajasthan" inert>
+<img class="hero-photo" src="assets/rajasthan.jpg" alt="" style="object-position:center 30%" loading="lazy" decoding="async">
+<div class="hero-copy">
+<div class="eyebrow"><span aria-hidden="true">✦</span> CURATED HOLIDAYS FROM KOCHI</div>
+<h2 class="hero-title">Rajasthan, <em>royally.</em></h2>
+<p>Forts, palaces and desert colours across Jaipur and beyond.</p>
+<a class="button" href="#packages" data-browse data-place="Rajasthan">See Rajasthan packages</a>
+</div>
+<div class="location">◉ &nbsp; AMER FORT, JAIPUR</div>
+</div>
+<div class="hero-slide" role="group" aria-roledescription="slide" aria-label="5 of 5: Kashmir" inert>
+<img class="hero-photo" src="assets/kashmir.jpg" alt="" style="object-position:center 60%" loading="lazy" decoding="async">
+<div class="hero-copy">
+<div class="eyebrow"><span aria-hidden="true">✦</span> CURATED HOLIDAYS FROM KOCHI</div>
+<h2 class="hero-title">Kashmir, <em>at a gentle pace.</em></h2>
+<p>Shikara rides on Dal Lake and quiet mornings in the valleys.</p>
+<a class="button" href="#packages" data-browse data-place="Kashmir">See Kashmir packages</a>
+</div>
+<div class="location">◉ &nbsp; DAL LAKE, SRINAGAR</div>
+</div>
+</div>
+<div class="hero-controls">
+<button type="button" class="hero-arrow" data-hero="prev" aria-label="Previous slide"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+<div class="hero-dots"><button type="button" class="hero-dot" data-slide="0" aria-label="Show slide 1: Bali" aria-current="true"></button><button type="button" class="hero-dot" data-slide="1" aria-label="Show slide 2: Maldives"></button><button type="button" class="hero-dot" data-slide="2" aria-label="Show slide 3: Thailand"></button><button type="button" class="hero-dot" data-slide="3" aria-label="Show slide 4: Rajasthan"></button><button type="button" class="hero-dot" data-slide="4" aria-label="Show slide 5: Kashmir"></button></div>
+<button type="button" class="hero-arrow" data-hero="next" aria-label="Next slide"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+<button type="button" class="hero-arrow hero-pause" data-hero="pause" aria-label="Pause slideshow"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path class="pause-icon" d="M7 5h3v14H7zM14 5h3v14h-3z"/><path class="play-icon" d="M8 5v14l11-7z"/></svg></button>
+</div>
+<p class="visually-hidden" id="hero-live" aria-live="polite"></p>
 </section>
 <form class="finder shell" id="finder">
 <label>Destination<select id="destination"><option value="">Anywhere</option></select></label>

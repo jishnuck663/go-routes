@@ -14,6 +14,9 @@ One sign-in for everyone: the **Sign in** link in the website header.
   saved count, and an **account menu** (My account, Saved trips, Recently viewed, My enquiries, Preferences,
   Sign out). A red dot on the menu means the team has replied to an enquiry they haven't opened yet.
 - On phones (700px wide or less) Destinations, Packages, About and Plan my trip move into a **☰ menu**.
+- The homepage opens with a **photo slider** (`hero.js`): Bali, Maldives, Thailand, Rajasthan and Kashmir.
+  Slides change every 6 seconds, with arrows, dots, swipe and a pause button; each slide's button shows that
+  destination's trips. Slides are in `index.html` (section `hero`).
 - **Owners** use the same Sign in and are taken straight to the dashboard (`/admin`) to manage packages,
   photos, contact details, enquiries and the team. Signing out returns to the website.
 - Customers who open `/admin` are sent back to the website; signed-out visitors are shown the Sign in.
