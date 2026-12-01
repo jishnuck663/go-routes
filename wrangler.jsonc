@@ -1,0 +1,12 @@
+// Cloudflare Workers deploy settings. The site is static files served from this folder.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "go-routes",
+  "compatibility_date": "2026-11-27",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "."
+  }
+}
