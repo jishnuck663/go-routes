@@ -45,7 +45,7 @@ Everything is done on the website itself; nobody needs the Cloudflare dashboard.
 
 ## Trip assistant and WhatsApp
 
-- The **💬 Ask us** button opens a chat that answers questions using only the **published** packages and the
+- The round **chat bubble** button (bottom right) opens a chat that answers questions using only the **published** packages and the
   contact details (drafts are never shared with it). It runs on Cloudflare Workers AI's free daily allowance
   (10,000 Neurons/day ≈ 150–200 questions/day). Each visitor can ask 30 questions per hour.
 - **WhatsApp:** once a WhatsApp number is saved under *Dashboard → Contact details*, the site shows a floating

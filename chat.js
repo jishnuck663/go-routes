@@ -3,6 +3,8 @@ import { api, esc, whatsappLink } from "./lib.js";
 
 const STORAGE_KEY = "go-routes-chat";
 const GREETING = "Hi! I’m the Go Routes trip assistant. Ask me about our packages, destinations, prices or what’s included.";
+const WHATSAPP_ICON = `<svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" fill="currentColor"><path d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 6.9L3 29l6.5-2c2 1.1 4.2 1.6 6.5 1.6 7.2 0 13-5.7 13-12.8S23.2 3 16 3Zm0 23.3c-2.1 0-4.1-.6-5.8-1.6l-.4-.3-3.9 1.2 1.2-3.7-.3-.4c-1.2-1.8-1.8-3.8-1.8-5.9C5 9.9 9.9 5.2 16 5.2S27 9.9 27 15.8s-4.9 10.5-11 10.5Zm6-7.8c-.3-.2-1.9-1-2.2-1.1-.3-.1-.5-.2-.7.2-.2.3-.8 1-1 1.2-.2.2-.4.2-.7.1-.3-.2-1.4-.5-2.6-1.6-1-.9-1.6-1.9-1.8-2.2-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.1-1.2 2.7s1.2 3.1 1.4 3.4c.2.2 2.3 3.5 5.6 4.9 2.8 1.1 3.3.9 3.9.8.6-.1 1.9-.8 2.2-1.5.3-.8.3-1.4.2-1.5-.1-.2-.3-.3-.6-.4Z"/></svg>`;
+const CHAT_ICON = `<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" stroke-width="2.6"/></svg>`;
 const SUGGESTIONS = ["Honeymoon trip ideas", "Family trips in India", "What’s the cheapest trip?", "How do I book?"];
 
 let site;
@@ -42,8 +44,8 @@ function mount() {
     </section>` : ""}
     <div class="chat-launchers">
       ${whatsapp ? `<a class="chat-launch whatsapp" id="whatsapp-launch" target="_blank" rel="noopener"
-         href="${esc(whatsappLink(whatsapp, "Hi Go Routes! I'd like to plan a trip."))}" aria-label="Chat with us on WhatsApp">WhatsApp</a>` : ""}
-      ${chatEnabled ? `<button type="button" class="chat-launch" id="chat-launch" aria-expanded="false" aria-controls="chat-panel">💬 Ask us</button>` : ""}
+         href="${esc(whatsappLink(whatsapp, "Hi Go Routes! I'd like to plan a trip."))}" aria-label="Chat with us on WhatsApp" title="WhatsApp us">${WHATSAPP_ICON}</a>` : ""}
+      ${chatEnabled ? `<button type="button" class="chat-launch" id="chat-launch" aria-expanded="false" aria-controls="chat-panel" aria-label="Ask us a question" title="Ask us">${CHAT_ICON}</button>` : ""}
     </div>`;
   document.body.append(root);
   if (!chatEnabled) return;
