@@ -24,7 +24,8 @@ function doPost(e) {
   } catch (err) {
     return reply({ ok: false, error: "bad request" });
   }
-  if (!SECRET || SECRET === "PASTE-YOUR-SECRET-HERE" || data.secret !== SECRET) {
+  // A real secret is long; this also catches the placeholder above if it was never replaced.
+  if (!SECRET || SECRET.length < 20 || SECRET.indexOf("PASTE") === 0 || data.secret !== SECRET) {
     return reply({ ok: false, error: "wrong secret: check MAIL_SECRET in Cloudflare matches the script" });
   }
   if (!data.to || !data.subject || !data.text) return reply({ ok: false, error: "missing to, subject or text" });
