@@ -544,15 +544,25 @@ async function createResetLink(email) {
   setMessage($("#help-message"), "");
   const message = `Hi ${result.name}! Here is your Go Routes link to choose a new password. It works once and expires in ${result.expiresHours} hours:\n${result.link}`;
   const whatsappTo = result.phone ? result.phone.replace(/[^\d]/g, "") : "";
+  // Email is sent from the owner's own mailbox (free): the email app or Gmail opens with everything filled in.
+  const subject = "Reset your Go Routes password";
+  const body = message + "\n\nIf you didn’t ask for this, you can ignore this email.\n\nGo Routes";
+  const mailto = `mailto:${encodeURIComponent(result.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const gmail = "https://mail.google.com/mail/?view=cm&fs=1&to=" + encodeURIComponent(result.email)
+    + "&su=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
   const box = $("#reset-link-result");
   box.innerHTML = `
     <p><strong>Reset link for ${esc(result.name)}</strong> (${esc(result.email)})</p>
     <input readonly value="${esc(result.link)}" aria-label="Reset link" id="reset-link-input">
     <div class="editor-actions">
-      <button type="button" class="outline" id="copy-reset-link">Copy link</button>
       <a class="button whatsapp-send" target="_blank" rel="noopener"
          href="https://wa.me/${esc(whatsappTo)}?text=${esc(encodeURIComponent(message))}">Send on WhatsApp</a>
+      <a class="button" href="${esc(mailto)}">Send by email</a>
+      <a class="outline" target="_blank" rel="noopener" href="${esc(gmail)}">Open in Gmail</a>
+      <button type="button" class="outline" id="copy-reset-link">Copy link</button>
     </div>
+    <p class="hint">“Send by email” opens your email app, and “Open in Gmail” opens Gmail, with ${esc(result.email)},
+      the subject and the link filled in. Just press Send.</p>
     <p class="hint">${result.phone ? `WhatsApp opens a chat with ${esc(result.phone)} (from their last enquiry).`
       : "WhatsApp will ask you to choose the customer’s chat."} The link works once and expires in ${result.expiresHours} hours.</p>`;
   box.hidden = false;
